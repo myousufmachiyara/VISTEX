@@ -10,7 +10,8 @@ use Illuminate\Support\Str;
  *  - accepted meters = A + B + C, stocked by grade at the PO's drop-off warehouse (lot = PO number)
  *  - rejected meters are not stocked; they stay with the mill for reprocessing
  *  - greige "in process" for the PO is used up: remaining × accepted ÷ outstanding (all of it on the final delivery)
- *  - cost = greige used + processing charge; vendor is owed the charge (+GST)
+ *  - cost = greige used + processing charge; the charge is held in Unbilled Processing Charges until the mill's bill
+ *    is entered (MillBillService), which makes the mill a creditor for the charge + GST
  */
 class ProcessingReceivingService
 {
@@ -118,36 +119,24 @@ class ProcessingReceivingService
                 $stockDebits[$acc] = ($stockDebits[$acc] ?? 0) + (float) $item->amount;
             }
 
-            // Voucher: Dr finished stock (+ input tax) / Cr greige stock, Cr vendor for the processing charge
+            // Voucher: Dr finished stock / Cr greige stock, Cr Unbilled Processing Charges (the mill is owed it once it bills — mill bill)
             $charge = (float) $receiving->processing_charge_amount;
-            $gst = $po->gst_applicable ? round($charge * ((float) $po->gst_rate / 100), 2) : 0;
-            $taxAcc = $gst > 0 ? $this->mapping->accountId('purchase_tax') : null;
-            if (!$taxAcc) $gst = 0;
-            $ap = $this->mapping->accountId('accounts_payable');
-            if (!$ap) throw new \Exception('Accounts Payable mapping is not configured.');
+            $unbilled = $this->mapping->accountId('unbilled_processing');
+            if ($charge > 0 && !$unbilled) throw new \Exception('Unbilled Processing Charges account mapping is not configured.');
 
             $lines = [];
             $net = [];
             foreach ($stockDebits as $acc => $amt) $net[$acc] = ($net[$acc] ?? 0) + $amt;
             foreach ($greigeCredits as $acc => $amt) $net[$acc] = ($net[$acc] ?? 0) - $amt;
             foreach ($net as $acc => $amt) if ($amt > 0.004) $lines[] = ['account_id' => $acc, 'debit' => round($amt, 2), 'credit' => 0];
-            if ($gst > 0) $lines[] = ['account_id' => $taxAcc, 'debit' => $gst, 'credit' => 0];
             foreach ($net as $acc => $amt) if ($amt < -0.004) $lines[] = ['account_id' => $acc, 'debit' => 0, 'credit' => round(-$amt, 2)];
-            if ($charge + $gst > 0) $lines[] = ['account_id' => $ap, 'debit' => 0, 'credit' => round($charge + $gst, 2), 'party_type' => 'vendor', 'party_id' => $po->vendor_id];
+            if ($charge > 0) $lines[] = ['account_id' => $unbilled, 'debit' => 0, 'credit' => round($charge, 2)];
             if (count($lines) >= 2) {
                 $this->vouchers->post('system', $receiving->receiving_date->format('Y-m-d'), $lines,
                     "Processing Receiving {$receiving->receiving_no} — {$po->order_no}", 'PurchaseReceiving', $receiving->id, $userId);
             }
 
-            // Processing charge payable on the PO's payment terms
-            $owed = round($charge + $gst, 2);
-            if ($owed > 0 && in_array($po->payment_term_type, ['cash', 'credit', 'pdc'])) {
-                $due = $po->payment_term_type === 'cash' ? $receiving->receiving_date->toDateString()
-                    : $receiving->receiving_date->copy()->addDays((int) ($po->payment_term_days ?? 0))->toDateString();
-                $this->pdcs->createPending('vendor', $po->vendor_id, $owed, $due, 'PurchaseReceiving', $receiving->id, $userId);
-            }
-
-            $receiving->update(['status' => 'Approved', 'qc_status' => 'Pending', 'approved_by' => $userId, 'approved_at' => now(), 'updated_by' => $userId]);
+            $receiving->update(['charge_accrued' => $charge > 0, 'status' => 'Approved', 'qc_status' => 'Pending', 'approved_by' => $userId, 'approved_at' => now(), 'updated_by' => $userId]);
             $this->challans->markProcessed($receiving->challan);
 
             $this->receivings->refreshPoStatus($po);

@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Sending finished fabric back to a mill for reprocessing.
  *   FOC     → no charge: the order is approved at once (no PO to raise) and its gate pass is created
- *   Charged → a reprocess PO at a rate; normal PO approval, the gate pass is created on approval
+ *   Charged → a reprocess PO at a rate (service: the original one, or a new service chosen); normal PO approval,
+ *             the gate pass is created on approval
  * The fabric keeps its lot #. At the mill it goes straight into process for the order; it comes back on the
  * order's challan (A / B / C), is costed at its own value (+ charge if any) and goes through QC again.
  */
@@ -102,7 +103,8 @@ class ReprocessService
                 'order_no' => $this->numbers->next('reprocess_order', 'purchase_orders', 'order_no', 'RPO'),
                 'type' => 'processing', 'revision_no' => 1, 'vendor_id' => $mill->vendor_id,
                 'product_category_id' => ProductCategory::where('code', 'processed')->value('id') ?? $original->product_category_id,
-                'service_type_id' => $original->service_type_id, 'job_id' => $original->job_id, 'program' => $original->program,
+                'service_type_id' => (!$foc && !empty($data['service_type_id'])) ? (int) $data['service_type_id'] : $original->service_type_id,
+                'job_id' => $original->job_id, 'program' => $original->program,
                 'from_location_id' => $from->id, 'drop_off_location_id' => $from->id,
                 'order_date' => $data['order_date'] ?? now()->toDateString(), 'expected_date' => $data['expected_date'] ?? null,
                 'payment_term_type' => $foc ? 'cash' : ($data['payment_term_type'] ?? $original->payment_term_type ?? 'cash'),

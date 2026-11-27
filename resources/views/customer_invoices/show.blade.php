@@ -30,6 +30,16 @@
         <div class="col-md-3"><strong>Currency:</strong> {{ $cur }}@if($cur !== 'PKR') @ {{ $invoice->exchange_rate }} = PKR {{ number_format($invoice->total_pkr, 2) }}@endif</div>
         <div class="col-md-2"><strong>By:</strong> {{ $invoice->creator->name ?? '' }}</div>
       </div>
+      @if($invoice->isCommercial())
+      <div class="row small mb-3 border rounded py-2 mx-0 bg-light">
+        <div class="col-md-3"><strong>Commercial invoice</strong> · PO {{ $invoice->customer_po_numbers }}</div>
+        <div class="col-md-3"><strong>Packing lists:</strong>
+          @foreach($invoice->packingLists as $pk)<a href="{{ route('job_production.packing.show', [$pk->job_production_id, $pk->id]) }}">{{ $pk->packing_no }}</a>{{ $loop->last ? '' : ', ' }}@endforeach</div>
+        <div class="col-md-2"><strong>Packages:</strong> {{ $invoice->total_packages }}</div>
+        <div class="col-md-2"><strong>Container:</strong> {{ $invoice->container_no ?: '—' }}</div>
+        <div class="col-md-2"><strong>To:</strong> {{ $invoice->destination ?: '—' }}</div>
+      </div>
+      @endif
       <table class="table table-bordered table-sm">
         <thead class="table-light"><tr><th>#</th><th>Item</th><th>Order · Delivery</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Disc %</th><th class="text-end">Amount</th><th class="text-end">Tax</th></tr></thead>
         <tbody>

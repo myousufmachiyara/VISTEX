@@ -30,6 +30,26 @@ class ProductionService
             ->map(fn($r) => $r + ['qty_yd' => Issuance::toYards($r['qty']), 'qc_pending' => false])->values()->all(); // QC checked when issued
     }
 
+    /**
+     * The old Cutting & Packing flow (replaced by Production Orders): meters still issued for cutting and cut pieces not packed.
+     * The old screens stay available while either is non-zero so that work can be finished.
+     */
+    public static function oldFlowInProgress(): array
+    {
+        static $memo = null;
+        if ($memo !== null) return $memo;
+        $sum = fn(string $cat, string $status) => (float) LocationStockLedger::join('products as p', 'p.id', '=', 'location_stock_ledger.product_id')
+            ->where('p.category_id', ProductCategory::where('code', $cat)->value('id'))->where('location_stock_ledger.status', $status)
+            ->sum('location_stock_ledger.quantity');
+        return $memo = ['for_cutting' => round($sum('processed', 'for_cutting'), 3), 'cut_pcs' => round($sum('cut_pcs', 'fresh'), 3)];
+    }
+
+    public static function oldFlowActive(): bool
+    {
+        $s = self::oldFlowInProgress();
+        return $s['for_cutting'] > 0.0005 || $s['cut_pcs'] > 0.0005;
+    }
+
     /** Cut pieces waiting to be packed at a location. */
     public function packable(int $locationId): array
     {

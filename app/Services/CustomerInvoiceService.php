@@ -25,8 +25,15 @@ class CustomerInvoiceService
     {
         return StockMovementItem::whereRaw('invoiced_qty + returned_qty < quantity - 0.0005')
             ->whereHas('stockMovement', fn($q) => $q->where('movement_type', StockMovement::SALE)->where('status', StockMovement::RECEIVED)->where('customer_id', $customerId))
-            ->with('product.measurementUnit', 'saleOrderItem.saleOrder', 'jobItem.job', 'jobItem.tax', 'stockMovement')->get()
+            ->with($this->lineRelations())->get()
             ->map(fn($mi) => $this->price($mi))->filter()->values()->all();
+    }
+
+    // Sale-order relations only when the sale order module is installed (customer-order / packing-list deliveries do not need it)
+    private function lineRelations(): array
+    {
+        return array_merge(['product.measurementUnit', 'jobItem.job', 'jobItem.tax', 'stockMovement'],
+            class_exists(\App\Models\SaleOrderItem::class) ? ['saleOrderItem.saleOrder'] : []);
     }
 
     /** How one delivered line is billed. */
@@ -36,7 +43,7 @@ class CustomerInvoiceService
         $base = ['stock_movement_item_id' => $mi->id, 'delivery_no' => $mi->stockMovement->movement_no,
                  'delivery_date' => $mi->stockMovement->movement_date->format('Y-m-d'), 'product_id' => $mi->product_id,
                  'product' => $mi->product->name ?? '', 'left' => $left];
-        if ($soi = $mi->saleOrderItem) {
+        if ($mi->sale_order_item_id && ($soi = $mi->saleOrderItem)) {
             $so = $soi->saleOrder;
             return $base + ['order' => $so->so_no, 'currency' => 'PKR', 'exchange_rate' => 1, 'factor' => 1,
                 'unit' => $mi->product->measurementUnit->shortcode ?? '', 'rate' => (float) $soi->rate, 'discount_pct' => 0,
@@ -61,7 +68,7 @@ class CustomerInvoiceService
             $customer = Customer::findOrFail($customerId);
             $rows = [];
             foreach ($lines as $l) {
-                $mi = StockMovementItem::with('product.measurementUnit', 'saleOrderItem.saleOrder', 'jobItem.job', 'jobItem.tax', 'stockMovement')
+                $mi = StockMovementItem::with($this->lineRelations())
                     ->lockForUpdate()->find($l['stock_movement_item_id'] ?? 0);
                 if (!$mi) continue;
                 $m = $mi->stockMovement;
@@ -153,6 +160,7 @@ class CustomerInvoiceService
             foreach ($invoice->items as $it) StockMovementItem::whereKey($it->stock_movement_item_id)->decrement('invoiced_qty', $it->delivered_qty);
             $this->vouchers->deleteByReference('CustomerInvoice', $invoice->id);
             $this->vouchers->deleteByReference('CustomerInvoiceBrokerage', $invoice->id);
+            \App\Models\PackingList::where('customer_invoice_id', $invoice->id)->update(['customer_invoice_id' => null]); // can be invoiced again
             $invoice->update(['status' => 'Cancelled']);
             return $invoice;
         });

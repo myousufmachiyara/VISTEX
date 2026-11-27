@@ -132,7 +132,7 @@ class IssuanceService
         $type = $data['issue_type'] ?? null;
         $def = Issuance::TYPES[$type] ?? null;
         if (!$def) throw new \Exception('Unknown issuance type.');
-        if (!$def['active']) throw new \Exception("{$def['label']} is not enabled yet — pending client discussion.");
+        if (!$def['active']) throw new \Exception(!empty($def['retired']) ? "{$def['label']} is retired. {$def['help']}" : "{$def['label']} is not enabled yet — pending client discussion.");
 
         if ($type === 'fabric_cutting') {
             $job = Job::with('customer')->find($data['job_id'] ?? 0);

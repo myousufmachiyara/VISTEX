@@ -80,6 +80,7 @@ class DatabaseSeeder extends Seeder
             'production_orders',
             'sale_orders',
             'customer_invoices', 'customer_receipts', 'customer_returns',
+            'mill_bills',
             'issuances',
             'stock_movements',
             'processing_issues',
@@ -184,6 +185,7 @@ class DatabaseSeeder extends Seeder
             AccountMapping::updateOrCreate(['role_key' => $key], ['account_id' => $accountId]);
         }
         \App\Support\SalesAccounts::ensure();
+        \App\Support\PurchaseAccounts::ensure();
     }
 
     // ─────────────────────────────────────────────────────────────────

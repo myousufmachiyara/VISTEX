@@ -86,8 +86,8 @@
         {{-- ═══════════════════════════════════════════════════════ --}}
         {{-- PURCHASE — PO, Objections, Challans, Receiving, Return     --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
-        @if(auth()->user()->canAny(['terms_and_conditions.index','purchase_orders.index','challans.index','purchase_receivings.index','purchase_returns.index','qc_inspections.index']))
-        <li class="nav-parent {{ request()->routeIs('purchase_orders.*','purchase_order_objections.*','challans.*','purchase_receivings.*','purchase_returns.*','qc_inspections.*','reprocess.*') ? 'nav-expanded active' : '' }}">
+        @if(auth()->user()->canAny(['terms_and_conditions.index','purchase_orders.index','challans.index','purchase_receivings.index','purchase_returns.index','qc_inspections.index','mill_bills.index']))
+        <li class="nav-parent {{ request()->routeIs('purchase_orders.*','purchase_order_objections.*','challans.*','purchase_receivings.*','purchase_returns.*','qc_inspections.*','reprocess.*','mill_bills.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-shopping-cart"></i><span>Purchase</span></a>
           <ul class="nav nav-children">   
             @can('terms_and_conditions.index')<li class="{{ request()->routeIs('terms_and_conditions.*')?'active':'' }}"><a class="nav-link" href="{{ route('terms_and_conditions.index') }}">Terms &amp; Conditions</a></li>@endcan
@@ -99,6 +99,7 @@
               <li class="{{ request()->routeIs('challans.pending','challans.review*')?'active':'' }}"><a class="nav-link" href="{{ route('challans.pending') }}">Inspection Queue @if($__inspect)<span class="badge bg-danger ms-1">{{ $__inspect }}</span>@endif</a></li>
             @endcan
             @can('purchase_receivings.index')<li class="{{ request()->routeIs('purchase_receivings.*')?'active':'' }}"><a class="nav-link" href="{{ route('purchase_receivings.index') }}">Receivings (GRN)</a></li>@endcan
+            @can('mill_bills.index')<li class="{{ request()->routeIs('mill_bills.*')?'active':'' }}"><a class="nav-link" href="{{ route('mill_bills.index') }}">Mill Bills</a></li>@endcan
             @can('qc_inspections.index')
               @php($__qc = \App\Models\PurchaseReceiving::where('status', 'Approved')->whereIn('qc_status', ['Pending', 'InProgress'])->count())
               <li class="{{ request()->routeIs('qc_inspections.*')?'active':'' }}"><a class="nav-link" href="{{ route('qc_inspections.index') }}">QC (Processed Fabric) @if($__qc)<span class="badge bg-warning text-dark ms-1">{{ $__qc }}</span>@endif</a></li>
@@ -113,15 +114,20 @@
         {{-- ═══════════════════════════════════════════════════════ --}}
         {{-- PRODUCTION — Yarn Issue, Stock Movement, Processing        --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
-        @if(auth()->user()->canAny(['issuances.index','stock_movements.index','processing_issues.index','production_orders.index']))
-        <li class="nav-parent {{ request()->routeIs('issuances.*','stock_movements.*','processing_issues.*','production.*') ? 'nav-expanded active' : '' }}">
+        @if(auth()->user()->canAny(['issuances.index','stock_movements.index','processing_issues.index','production_orders.index','production_masters.index','cutting_programs.index']))
+        <li class="nav-parent {{ request()->routeIs('issuances.*','stock_movements.*','processing_issues.*','production.*','job_production.*','production_masters.*','cutting_programs.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-industry"></i><span>Production</span></a>
           <ul class="nav nav-children">
+            @can('production_orders.index')<li class="{{ request()->routeIs('job_production.*')?'active':'' }}"><a class="nav-link" href="{{ route('job_production.index') }}">Production Orders</a></li>@endcan
+            @can('cutting_programs.index')<li class="{{ request()->routeIs('cutting_programs.*')?'active':'' }}"><a class="nav-link" href="{{ route('cutting_programs.index') }}">Cutting Program</a></li>@endcan
+            @can('production_masters.index')<li class="{{ request()->routeIs('production_masters.*')?'active':'' }}"><a class="nav-link" href="{{ route('production_masters.index') }}">Production Masters</a></li>@endcan
             @can('issuances.index')<li class="{{ request()->routeIs('issuances.*')?'active':'' }}"><a class="nav-link" href="{{ route('issuances.index') }}">Issuance</a></li>@endcan
             @can('stock_movements.index')<li class="{{ request()->routeIs('stock_movements.*') && !request()->routeIs('stock_movements.gate') ?'active':'' }}"><a class="nav-link" href="{{ route('stock_movements.index') }}">Stock Movement</a></li>@endcan
             @can('stock_movements.gate')<li class="{{ request()->routeIs('stock_movements.gate')?'active':'' }}"><a class="nav-link" href="{{ route('stock_movements.gate') }}">Gate Out</a></li>@endcan
-            @can('production_orders.index')<li class="{{ request()->routeIs('production.*') && !request()->routeIs('production.bom*') ?'active':'' }}"><a class="nav-link" href="{{ route('production.index') }}">Cutting &amp; Packing</a></li>@endcan
-            @can('production_orders.index')<li class="{{ request()->routeIs('production.bom*')?'active':'' }}"><a class="nav-link" href="{{ route('production.bom') }}">Packaging List (BOM)</a></li>@endcan
+            @if(\App\Services\ProductionService::oldFlowActive() || request()->routeIs('production.*'))
+            @can('production_orders.index')<li class="{{ request()->routeIs('production.*') && !request()->routeIs('production.bom*') ?'active':'' }}"><a class="nav-link" href="{{ route('production.index') }}">Cutting &amp; Packing (old flow)</a></li>@endcan
+            @can('production_orders.index')<li class="{{ request()->routeIs('production.bom*')?'active':'' }}"><a class="nav-link" href="{{ route('production.bom') }}">Packaging List (BOM, old flow)</a></li>@endcan
+            @endif
             {{-- Processing Issue replaced by Issuance → Greige for Processing (issued at the mill by lot #) --}}
           </ul>
         </li>
@@ -136,7 +142,8 @@
           <ul class="nav nav-children">
             @can('jobs.index')<li class="{{ request()->routeIs('jobs.*')?'active':'' }}"><a class="nav-link" href="{{ route('jobs.index') }}">Customer PO</a></li>@endcan
             @can('sale_orders.index')<li class="{{ request()->routeIs('sale_orders.*')?'active':'' }}"><a class="nav-link" href="{{ route('sale_orders.index') }}">Sale Orders (Yarn / Greige)</a></li>@endcan
-            @can('customer_invoices.index')<li class="{{ request()->routeIs('customer_invoices.*')?'active':'' }}"><a class="nav-link" href="{{ route('customer_invoices.index') }}">Customer Invoices</a></li>@endcan
+            @can('customer_invoices.create')<li class="{{ request()->routeIs('customer_invoices.sale')?'active':'' }}"><a class="nav-link" href="{{ route('customer_invoices.sale') }}">Sale Invoice</a></li>@endcan
+            @can('customer_invoices.index')<li class="{{ request()->routeIs('customer_invoices.*') && !request()->routeIs('customer_invoices.sale') ?'active':'' }}"><a class="nav-link" href="{{ route('customer_invoices.index') }}">Customer Invoices</a></li>@endcan
             @can('customer_receipts.index')<li class="{{ request()->routeIs('customer_receipts.*')?'active':'' }}"><a class="nav-link" href="{{ route('customer_receipts.index') }}">Customer Receipts</a></li>@endcan
             @can('customer_returns.index')<li class="{{ request()->routeIs('customer_returns.*')?'active':'' }}"><a class="nav-link" href="{{ route('customer_returns.index') }}">Returns &amp; Credit Notes</a></li>@endcan
             {{-- Forecasting hidden for now --}}

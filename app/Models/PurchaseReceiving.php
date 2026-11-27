@@ -16,7 +16,7 @@ class PurchaseReceiving extends Model
         'status', 'approved_by', 'approved_at', 'rejection_reason',
         'amount', 'remarks', 'created_by', 'updated_by',
         'is_final_receiving', 'yarn_consumed_meta', 'yarn_cost_amount', 'weaving_charge_amount',
-        'greige_consumed_meta', 'greige_cost_amount', 'processing_charge_amount', 'qc_status',
+        'greige_consumed_meta', 'greige_cost_amount', 'processing_charge_amount', 'qc_status', 'charge_accrued', 'mill_bill_id',
     ];
 
     protected $casts = [

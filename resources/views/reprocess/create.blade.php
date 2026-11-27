@@ -41,6 +41,14 @@
           </div>
           <div class="small text-muted" id="focHint"></div>
         </div>
+        <div class="col-md-3 rate-col">
+          <label>Service <small class="text-muted">(billed reprocess)</small></label>
+          <select name="service_type_id" class="form-control">
+            <option value="">Same as the original PO</option>
+            @foreach($services as $sv)<option value="{{ $sv->id }}" @selected(old('service_type_id') == $sv->id)>{{ $sv->name }}</option>@endforeach
+          </select>
+          <div class="small text-muted">Choose another service if the mill does new work on it.</div>
+        </div>
       </div>
 
       <div class="table-responsive mt-3">

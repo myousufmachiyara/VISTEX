@@ -49,7 +49,7 @@ class StockMovementService
                 $free = LocationStockLedger::balance($from->id, (int) $productId, $status, $lot, $grade) - $this->held($from->id, (int) $productId, $lot, null, $status, $grade);
                 if ($qty > $free + 0.001) {
                     $name = Product::find($productId)->name ?? 'item';
-                    $what = $status === 'reprocess' ? ' on reprocess hold' : ($grade ? " grade {$grade}" : '');
+                    $what = ($status === 'reprocess' ? ' on reprocess hold' : ($status === 'packed' ? ' packed' : '')) . ($grade ? " grade {$grade}" : '');
                     throw new \Exception("Not enough {$name}{$what} at {$from->name}" . ($lot ? " (lot {$lot})" : '') . ' — free stock ' . round(max(0, $free), 3) . ", requested {$qty}.");
                 }
             }
@@ -62,6 +62,7 @@ class StockMovementService
                 'purchase_order_id' => $data['purchase_order_id'] ?? null,
                 'sale_order_id'     => $data['sale_order_id'] ?? null,
                 'job_id'            => $data['job_id'] ?? null,
+                'packing_list_id'   => $data['packing_list_id'] ?? null,
                 'customer_id'       => $data['customer_id'] ?? null,
                 'movement_date'     => $data['movement_date'],
                 'status'            => StockMovement::PENDING,
@@ -80,6 +81,7 @@ class StockMovementService
                     'source_grade'      => $this->sourceGrade($item),
                     'sale_order_item_id' => $item['sale_order_item_id'] ?? null,
                     'job_item_id'        => $item['job_item_id'] ?? null,
+                    'cutting_program_line_id' => $item['cutting_program_line_id'] ?? null,
                     'quantity'          => round((float) $item['quantity'], 3),
                     'amount'            => 0, // valued at dispatch
                 ]);
@@ -106,11 +108,12 @@ class StockMovementService
     }
 
     // Quantity already promised to open (not yet dispatched) movements from this location
-    private function sourceStatus(array $i): string { return ($i['source_status'] ?? 'fresh') === 'reprocess' ? 'reprocess' : 'fresh'; }
+    // Packed = finished goods on a finalized packing list (production flow); dispatched by grade like fresh stock
+    private function sourceStatus(array $i): string { return in_array($i['source_status'] ?? 'fresh', ['reprocess', 'packed'], true) ? $i['source_status'] : 'fresh'; }
     private function sourceGrade(array $i): ?string
     {
         $g = strtoupper(trim((string) ($i['source_grade'] ?? '')));
-        return ($this->sourceStatus($i) === 'fresh' && in_array($g, ['A', 'B', 'C'], true)) ? $g : null;
+        return (in_array($this->sourceStatus($i), ['fresh', 'packed'], true) && in_array($g, ['A', 'B', 'C'], true)) ? $g : null;
     }
 
     private function held(int $locationId, int $productId, ?string $lot, ?int $exceptId = null, string $status = 'fresh', ?string $grade = null): float
@@ -182,7 +185,7 @@ class StockMovementService
             // Sale delivery: handed over at our gate — delivered, cost of goods sold, sale order updated
             if ($movement->isSale()) {
                 $movement->update(['status' => StockMovement::RECEIVED, 'received_by' => $userId, 'received_at' => now()]);
-                app(SaleOrderService::class)->delivered($movement->fresh('items.product.category', 'saleOrder', 'job'), $userId);
+                app(SaleOrderService::class)->delivered($movement->fresh(array_filter(['items.product.category', $movement->sale_order_id ? 'saleOrder' : null, 'job'])), $userId);
                 return $movement->fresh('items.product');
             }
 

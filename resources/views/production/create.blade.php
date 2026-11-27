@@ -1,6 +1,12 @@
 @extends('layouts.app')
 @section('title', 'New ' . \App\Models\ProductionOrder::TYPES[$type])
 @section('content')
+@php $__old = \App\Services\ProductionService::oldFlowInProgress(); @endphp
+<div class="alert alert-warning small">
+    <strong>Old flow.</strong> Cutting &amp; packing is now done on <a href="{{ route('job_production.index') }}">Production Orders</a>
+    (kanta → QC → cutting against the cutting program → packing list → dispatch → invoice). Use this screen only to finish work already issued for cutting
+    — still open: {{ number_format($__old['for_cutting'], 2) }} m issued for cutting, {{ number_format($__old['cut_pcs'], 2) }} cut pieces not packed.
+  </div>
 @php
   $isCut = $type === 'cutting';
   $putUpData = $putUps->map(function ($p) {

@@ -14,7 +14,9 @@
           <select name="status" class="form-control" onchange="this.form.submit()"><option value="">All</option>
             @foreach(\App\Models\CustomerInvoice::STATUSES as $k => $label)<option value="{{ $k }}" @selected(request('status') === $k)>{{ $label }}</option>@endforeach</select>
         </form>
-        @can('customer_invoices.create')<a href="{{ route('customer_invoices.create') }}" class="btn btn-primary">New Invoice</a>@endcan
+        @can('company_settings.edit')<a href="{{ route('customer_invoices.settings') }}" class="btn btn-outline-secondary">Invoice settings</a>@endcan
+        @can('customer_invoices.create')<a href="{{ route('customer_invoices.sale') }}" class="btn btn-primary">New Sale Invoice</a>@endcan
+        @can('customer_invoices.create')<a href="{{ route('customer_invoices.create') }}" class="btn btn-outline-primary">Invoice other deliveries</a>@endcan
         @can('customer_receipts.create')<a href="{{ route('customer_receipts.create') }}" class="btn btn-outline-primary">Receive Payment</a>@endcan
       </div>
     </header>
@@ -33,7 +35,7 @@
         @foreach($invoices as $i)
           <tr>
             <td data-order="{{ $i->invoice_date->format('Y-m-d') }}">{{ $i->invoice_date->format('d-M-Y') }}</td>
-            <td><a href="{{ route('customer_invoices.show', $i->id) }}" class="text-primary">{{ $i->invoice_no }}</a></td>
+            <td><a href="{{ route('customer_invoices.show', $i->id) }}" class="text-primary">{{ $i->invoice_no }}</a>@if($i->format === 'commercial') <span class="badge bg-light text-dark border">Sale</span>@endif</td>
             <td>{{ $i->customer->name ?? '' }}</td>
             <td class="{{ $i->isOverdue() ? 'text-danger fw-bold' : '' }}">{{ $i->due_date?->format('d-M-Y') }}</td>
             <td class="text-end">{{ $i->currency }} {{ number_format($i->total, 2) }}</td>

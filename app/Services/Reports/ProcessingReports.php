@@ -164,6 +164,19 @@ class ProcessingReports extends BaseReports
         $pdcs = DB::table('pdcs')->where('reference_type', 'PurchaseReceiving')->whereIn('reference_id', $ids)->get(['id', 'reference_id', 'amount'])->keyBy('reference_id');
         $cleared = DB::table('pdc_cheques')->whereIn('pdc_id', $pdcs->pluck('id')->all() ?: [0])->where('status', 'Cleared')
             ->groupBy('pdc_id')->selectRaw('pdc_id, SUM(amount) AS a')->pluck('a', 'pdc_id');
+        // GRNs billed on a mill bill: their share (by billed amount) of the bill's payment schedule
+        $billed = DB::table('mill_bill_items as i')->join('mill_bills as b', 'b.id', '=', 'i.mill_bill_id')->where('b.status', 'Posted')
+            ->whereIn('i.purchase_receiving_id', $ids)->get(['i.purchase_receiving_id', 'i.mill_bill_id', DB::raw('i.charge_amount + i.gst_amount AS amt'), 'b.total']);
+        $billPdcs = DB::table('pdcs')->where('reference_type', 'MillBill')->whereIn('reference_id', $billed->pluck('mill_bill_id')->all() ?: [0])->get(['id', 'reference_id', 'amount'])->keyBy('reference_id');
+        $billPaid = DB::table('pdc_cheques')->whereIn('pdc_id', $billPdcs->pluck('id')->all() ?: [0])->where('status', 'Cleared')
+            ->groupBy('pdc_id')->selectRaw('pdc_id, SUM(amount) AS a')->pluck('a', 'pdc_id');
+        foreach ($billed as $b) {
+            $bp = $billPdcs[$b->mill_bill_id] ?? null;
+            if (!$bp || (float) $b->total <= 0) continue;
+            $share = (float) $b->amt / (float) $b->total;
+            $pdcs[$b->purchase_receiving_id] = (object) ['id' => 'mb' . $bp->id, 'reference_id' => $b->purchase_receiving_id, 'amount' => round($bp->amount * $share, 2)];
+            $cleared['mb' . $bp->id . '|' . $b->purchase_receiving_id] = round((float) ($billPaid[$bp->id] ?? 0) * $share, 2);
+        }
 
         $rows = $grns->groupBy('purchase_order_id')->map(function ($list) use ($meters, $claims, $pdcs, $cleared) {
             $p = $list->first();
@@ -171,7 +184,7 @@ class ProcessingReports extends BaseReports
             $gst = $p->gst_applicable ? round($charge * $p->gst_rate / 100, 2) : 0;
             $claim = $list->sum(fn($g) => (float) ($claims[$g->id] ?? 0));
             $pdc = $list->sum(fn($g) => (float) ($pdcs[$g->id]->amount ?? 0));
-            $paid = $list->sum(fn($g) => isset($pdcs[$g->id]) ? (float) ($cleared[$pdcs[$g->id]->id] ?? 0) : 0);
+            $paid = $list->sum(fn($g) => !isset($pdcs[$g->id]) ? 0 : (float) ($cleared[$pdcs[$g->id]->id] ?? $cleared[$pdcs[$g->id]->id . '|' . $g->id] ?? 0));
             return [
                 'po' => $p->order_no, 'kind' => $p->reprocess_of_po_id ? ($p->is_foc ? 'Reprocess (FOC)' : 'Reprocess') : 'Processing',
                 'lot' => $p->reprocess_lot_no ?: $p->order_no, 'mill' => $p->mill, 'grns' => $list->count(),
@@ -249,7 +262,7 @@ class ProcessingReports extends BaseReports
             $net = $greige + $processing + $reprocess - $claims;
 
             // Where the lot's value sits now, and what has been sold
-            $stock = (float) DB::table('location_stock_ledger')->where('lot_no', $lot)->whereIn('status', ['fresh', 'for_cutting', 'reprocess', 'in_process', 'in_transit'])
+            $stock = (float) DB::table('location_stock_ledger')->where('lot_no', $lot)->whereIn('status', ['fresh', 'for_cutting', 'reprocess', 'opened', 'qc_passed', 'remedy', 'cut', 'leftover', 'remnant', 'wastage', 'packed', 'in_process', 'in_transit'])
                 ->whereIn('product_id', DB::table('products as pr')->join('product_categories as c', 'c.id', '=', 'pr.category_id')
                     ->whereIn('c.code', ['processed', 'cut_pcs', 'sku', 'leftover', 'rejection'])->select('pr.id'))->sum('amount');
             [$cogs, $revenue] = $this->soldFromLot($lot);

@@ -4,6 +4,12 @@
 <div class="row"><div class="col">
   @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
   @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
+@php $__old = \App\Services\ProductionService::oldFlowInProgress(); @endphp
+  <div class="alert alert-warning small">
+    <strong>Old flow.</strong> Cutting &amp; packing is now done on <a href="{{ route('job_production.index') }}">Production Orders</a>
+    (kanta → QC → cutting against the cutting program → packing list → dispatch → invoice). Use this screen only to finish work already issued for cutting
+    — still open: {{ number_format($__old['for_cutting'], 2) }} m issued for cutting, {{ number_format($__old['cut_pcs'], 2) }} cut pieces not packed.
+  </div>
   <section class="card">
     <header class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
       <h2 class="card-title">Cutting &amp; Packing</h2>
@@ -14,10 +20,12 @@
             @foreach(\App\Models\ProductionOrder::TYPES as $k => $label)<option value="{{ $k }}" @selected(request('type') === $k)>{{ $label }}</option>@endforeach
           </select>
         </form>
+        @if(\App\Services\ProductionService::oldFlowActive())
         @can('production_orders.create')
-          <a href="{{ route('production.create', 'cutting') }}" class="btn btn-primary">New Cutting</a>
-          <a href="{{ route('production.create', 'packing') }}" class="btn btn-outline-primary">New Packing</a>
+          @if($__old['for_cutting'] > 0)<a href="{{ route('production.create', 'cutting') }}" class="btn btn-primary">New Cutting</a>@endif
+          @if($__old['cut_pcs'] > 0)<a href="{{ route('production.create', 'packing') }}" class="btn btn-outline-primary">New Packing</a>@endif
         @endcan
+        @endif
       </div>
     </header>
     <div class="card-body">

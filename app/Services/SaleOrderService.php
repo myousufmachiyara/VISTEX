@@ -129,10 +129,10 @@ class SaleOrderService
         }
         if (count($lines) >= 2) {
             $this->vouchers->post('system', now()->toDateString(), $lines,
-                "Cost of goods sold — {$movement->movement_no} (" . ($movement->saleOrder->so_no ?? $movement->job->job_no ?? '') . ')', 'StockMovement', $movement->id, $userId);
+                "Cost of goods sold — {$movement->movement_no} (" . (($movement->sale_order_id ? $movement->saleOrder->so_no : null) ?? $movement->job->job_no ?? '') . ')', 'StockMovement', $movement->id, $userId);
         }
         $movement->update(['cogs_amount' => round($total, 2)]);
-        if ($movement->saleOrder) $this->refreshStatus($movement->saleOrder);
+        if ($movement->sale_order_id && $movement->saleOrder) $this->refreshStatus($movement->saleOrder);
     }
 
     public function refreshStatus(SaleOrder $order): void

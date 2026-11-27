@@ -44,13 +44,17 @@ class CustomerInvoiceController extends Controller
 
     public function show($id)
     {
-        $invoice = CustomerInvoice::with('customer', 'items.product', 'allocations.receipt', 'creator', 'creditNotes', 'creditApplications.creditNote')->findOrFail($id);
+        $invoice = CustomerInvoice::with('customer', 'items.product', 'allocations.receipt', 'creator', 'creditNotes', 'creditApplications.creditNote', 'packingLists')->findOrFail($id);
         return view('customer_invoices.show', compact('invoice'));
     }
 
     public function print($id)
     {
         $invoice = CustomerInvoice::with('customer', 'items.product', 'creator')->findOrFail($id);
+        if ($invoice->isCommercial()) {
+            $invoice->load('items.programLine');
+            return view('customer_invoices.commercial_print', ['invoice' => $invoice, 'company' => \App\Models\CompanySetting::allValues()]);
+        }
         return view('customer_invoices.print', compact('invoice'));
     }
 

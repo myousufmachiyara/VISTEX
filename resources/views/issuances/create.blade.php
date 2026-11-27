@@ -27,7 +27,7 @@
           @else
             <div class="card h-100 bg-light" title="{{ $t['help'] }}">
               <div class="card-body py-2">
-                <strong class="text-muted">{{ $t['label'] }}</strong> <span class="badge bg-secondary">Locked</span>
+                <strong class="text-muted">{{ $t['label'] }}</strong> <span class="badge bg-secondary">{{ !empty($t['retired']) ? 'Replaced' : 'Locked' }}</span>
                 <div class="small text-muted">Pending client discussion</div>
               </div>
             </div>

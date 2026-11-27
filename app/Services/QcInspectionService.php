@@ -155,7 +155,7 @@ class QcInspectionService
 
             // Give back what close() took off the processing-charge PDC
             if ((float) $qc->pdc_reduced_by > 0) {
-                $pdc = Pdc::where('reference_type', 'PurchaseReceiving')->where('reference_id', $qc->purchase_receiving_id)->lockForUpdate()->first();
+                $pdc = self::chargePdc((int) $qc->purchase_receiving_id);
                 if ($pdc) $pdc->update(['amount' => round((float) $pdc->amount + (float) $qc->pdc_reduced_by, 2), 'updated_by' => $userId]);
             }
 
@@ -241,7 +241,7 @@ class QcInspectionService
                     "QC {$qc->qc_no} — shortage claim on mill for {$po->order_no}", 'QcInspection', $qc->id, $userId);
 
                 // Pay the mill less: lower the processing-charge PDC by what is not yet covered by cheques
-                $pdc = Pdc::where('reference_type', 'PurchaseReceiving')->where('reference_id', $qc->purchase_receiving_id)->lockForUpdate()->first();
+                $pdc = self::chargePdc((int) $qc->purchase_receiving_id);
                 if ($pdc) {
                     $pdcReduced = round(min($chargeBack, max(0, (float) $pdc->pending_amount)), 2);
                     if ($pdcReduced > 0) $pdc->update(['amount' => round((float) $pdc->amount - $pdcReduced, 2), 'updated_by' => $userId]);
@@ -255,5 +255,17 @@ class QcInspectionService
             $qc->receiving->update(['qc_status' => 'Closed']);
             return $qc->fresh('items');
         });
+    }
+
+    /**
+     * The mill's payment schedule covering a processing GRN: the GRN's own (charged at GRN, before mill bills),
+     * or the mill bill's once the GRN is billed. Null while the GRN waits for the mill's bill.
+     */
+    public static function chargePdc(int $receivingId): ?Pdc
+    {
+        $pdc = Pdc::where('reference_type', 'PurchaseReceiving')->where('reference_id', $receivingId)->lockForUpdate()->first();
+        if ($pdc) return $pdc;
+        $billId = \App\Models\PurchaseReceiving::whereKey($receivingId)->value('mill_bill_id');
+        return $billId ? Pdc::where('reference_type', 'MillBill')->where('reference_id', $billId)->lockForUpdate()->first() : null;
     }
 }

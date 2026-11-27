@@ -31,7 +31,8 @@ class IssuanceController extends Controller
         $type = $request->get('type');
         if ($type && !isset(Issuance::TYPES[$type])) $type = null;
         if ($type && !Issuance::TYPES[$type]['active']) {
-            return redirect()->route('issuances.create')->with('error', Issuance::TYPES[$type]['label'] . ' is locked pending client discussion.');
+            $t = Issuance::TYPES[$type];
+            return redirect()->route('issuances.create')->with('error', $t['label'] . (!empty($t['retired']) ? ' is retired. ' . $t['help'] : ' is locked pending client discussion.'));
         }
 
         return view('issuances.create', array_merge($this->formData($type), [

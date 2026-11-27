@@ -35,7 +35,7 @@ class StockMovement extends Model
         'movement_date', 'status', 'approved_by', 'approved_at', 'rejection_reason',
         'remarks', 'attachments', 'vehicle_no', 'driver_name', 'driver_contact', 'gate_images', 'gate_remarks',
         'dispatched_by', 'dispatched_at', 'received_by', 'received_at', 'receive_remarks',
-        'created_by', 'updated_by', 'sale_order_id', 'customer_id', 'cogs_amount', 'job_id',
+        'created_by', 'updated_by', 'sale_order_id', 'customer_id', 'cogs_amount', 'job_id', 'packing_list_id',
     ];
 
     protected $casts = [
@@ -58,6 +58,7 @@ class StockMovement extends Model
 
     public function saleOrder()     { return $this->belongsTo(SaleOrder::class, 'sale_order_id'); }
     public function job()           { return $this->belongsTo(Job::class, 'job_id'); }
+    public function packingList()   { return $this->belongsTo(PackingList::class, 'packing_list_id'); }
     public function customer()      { return $this->belongsTo(Customer::class, 'customer_id'); }
     public function isSale(): bool  { return $this->movement_type === self::SALE; }
     public function getTypeLabelAttribute(): string { return $this->isSale() ? 'Sale Delivery' : (self::TYPES[$this->movement_type] ?? $this->movement_type); }

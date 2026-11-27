@@ -26,8 +26,8 @@ class Issuance extends Model
             'help'  => 'The mill\'s location in-charge issues greige already at the mill (sent by Stock Movement, under the mill\'s lot #) to this Processing PO. It is then "in process" for the PO.',
         ],
         'fabric_cutting' => [
-            'label' => 'Processed Fabric for Cutting', 'against' => 'Customer Job', 'po_type' => null, 'active' => true,
-            'help'  => 'QC-passed processed fabric is issued to the cutting department against an open customer job. It stays in the warehouse as "issued for cutting" and only this fabric can be cut. Quantities are in yards (stock is kept in meters).',
+            'label' => 'Processed Fabric for Cutting', 'against' => 'Customer Job', 'po_type' => null, 'active' => false, 'retired' => true,
+            'help'  => 'Replaced by Production Orders: kanta → QC → cutting against the cutting program → packing list. Issuances already made stay as history; fabric already issued can still be cut on the old Cutting & Packing screen.',
         ],
         'greige_sale' => [
             'label' => 'Greige against Sale Order', 'against' => 'Sale Order', 'po_type' => null, 'active' => false,
