@@ -8,12 +8,13 @@
           'date'   => date('d-M-Y', strtotime($v)),
           'money'  => number_format((float) $v, 2),
           'rate'   => number_format((float) $v, 2),
+          'rate4'  => number_format((float) $v, 4),
           'weight' => number_format((float) $v, 3),
           'qty'    => rtrim(rtrim(number_format((float) $v, 3), '0'), '.'),
           default  => $v,
       };
   };
-  $numeric = ['money', 'rate', 'weight', 'qty'];
+  $numeric = ['money', 'rate', 'rate4', 'weight', 'qty'];
   $totals = [];
   foreach ($result['rows'] as $row) foreach ($result['columns'] as $c) {
       if ($c['total'] && is_numeric($row[$c['key']] ?? null)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + $row[$c['key']];
