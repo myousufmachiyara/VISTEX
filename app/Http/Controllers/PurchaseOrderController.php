@@ -748,12 +748,11 @@ class PurchaseOrderController extends Controller
             default => '-',
         };
  
-        // Conversion Rate box: show the pick-rate working (rate per pick x no. of picks)
+        // Conversion Rate box: Pick Rate shown as the per-meter amount (rate per pick x no. of picks)
         $pickAmount = (float) $order->rate_per_pick * (float) $order->pick;
         $conversionRate = 'Rs.' . number_format($order->weaving_per_meter, 2) . ' /- Per Mtr'
             . ($order->gst_applicable ? ' + Gst' : '')
-            . ' ( Pick Rate ' . number_format($order->rate_per_pick, 2)
-            . ' x ' . $this->fmtNum($order->pick) . ' Picks = ' . number_format($pickAmount, 2)
+            . ' ( Pick Rate ' . number_format($pickAmount, 2)
             . ' + Sizing Rs ' . number_format($order->sizing_rate_per_meter, 2) . ')';
  
         // ═════════════════════════════════════════════════════════════════
