@@ -66,9 +66,10 @@ class ReportController extends Controller
 
     private function filterOptions(string $group, array $f): array
     {
-        $catCode = match ($group) { 'yarn' => 'yarn', 'greige' => 'greige', 'processing' => 'processed', default => null };
+        // processing reports cover both the greige sent to mills and the processed fabric that comes back
+        $catCode = match ($group) { 'yarn' => ['yarn'], 'greige' => ['greige'], 'processing' => ['processed', 'greige'], default => null };
         $catIds = $catCode
-            ? ProductCategory::where('code', $catCode)->pluck('id')
+            ? ProductCategory::whereIn('code', $catCode)->pluck('id')
             : collect([$f['category_id'] ?: ProductCategory::where('code', 'packaging')->value('id')]);
 
         return [
