@@ -20,6 +20,8 @@ class GreigeReports extends BaseReports
             'return'          => ['title' => 'Daily Greige Return',            'filter' => 'range', 'desc' => 'Rejected greige returned to the supplier.'],
             'fresh_stock'     => ['title' => 'Daily Greige Fresh Fabric Stock', 'filter' => 'asof', 'desc' => 'Fresh greige on a date, by P.O.'],
             'rejection_stock' => ['title' => 'Daily Greige Rejection Stock',   'filter' => 'asof', 'desc' => 'Rejected greige still held, by P.O.'],
+            'wip'             => ['title' => 'W.I.P Report Without Rate',      'filter' => 'asof', 'desc' => 'Per Weaving P.O: warp / weft yarn required, issued, consumed and still at the mill (W.I.P), with fabric received.'],
+            'wip_rate'        => ['title' => 'W.I.P Report With Rate',         'filter' => 'asof', 'desc' => 'The W.I.P report with yarn, weaving and fabric rates, cost of fabric received and W.I.P value.'],
         ];
     }
 
@@ -63,6 +65,8 @@ class GreigeReports extends BaseReports
             'return' => $this->returns($f),
             'fresh_stock' => $this->stock($f, 'fresh'),
             'rejection_stock' => $this->stock($f, 'rejected'),
+            'wip' => $this->wip($f, false),
+            'wip_rate' => $this->wip($f, true),
         };
     }
 
@@ -136,7 +140,14 @@ class GreigeReports extends BaseReports
             ->when($f['product_id'], fn($q, $v) => $q->where('gi.product_id', $v))
             ->orderBy('r.receiving_date')->orderBy('r.receiving_no')
             ->get(['r.id as receiving_id', 'r.receiving_date', 'r.receiving_no', 'r.challan_id', 'po.id as po_id', 'po.order_no', 'po.type', 'po.gsm_kg',
-                   'v.name as vendor', 'p.name as product', 'po.item_name', 'gi.quantity_received', 'gi.quantity_rejected', 'gi.rate']);
+                   'v.name as vendor', 'p.name as product', 'po.item_name', 'gi.quantity_received', 'gi.quantity_rejected', 'gi.rate', 'gi.amount']);
+    }
+
+    /** Cost per meter of a GRN line: its amount over the meters accepted; the stored rate when nothing was accepted. */
+    private function exactRate($r): float
+    {
+        $accepted = (float) $r->quantity_received - (float) $r->quantity_rejected;
+        return isset($r->amount) && (float) $r->amount > 0 && $accepted > 0 ? (float) $r->amount / $accepted : (float) $r->rate;
     }
 
     private function grnRow($r, float $mtr): array
@@ -146,7 +157,8 @@ class GreigeReports extends BaseReports
             'po_type' => $this->typeLabel($r->type), 'vendor' => $r->vendor, 'quality' => $r->product ?? $r->item_name,
             'grn' => $r->receiving_no, 'grn_link' => route('purchase_receivings.show', $r->receiving_id),
             'mtr' => round($mtr, 3), 'kg' => $this->kg($mtr, $r->gsm_kg),
-            'rate' => round((float) $r->rate, 2), 'amount' => round($mtr * (float) $r->rate, 2),
+            // Value at the GRN line's own amount (the stored rate is rounded to 2 decimals; meters × it drifts from the books)
+            'rate' => round($this->exactRate($r), 2), 'amount' => round($mtr * $this->exactRate($r), 2),
         ];
     }
 
@@ -277,5 +289,138 @@ class GreigeReports extends BaseReports
             self::col('vendor', 'Supplier/Vendor'), self::col('quality', 'Fabric Quality'), self::col('location', 'Location'),
             self::col('mtr', 'Mtr', 'qty', true), self::col('kg', 'Kg', 'weight', true), self::col('rate', 'Rate P/Mtr', 'rate'),
             self::col('amount', 'Value', 'money', true)]), 'rows' => $rows, 'notes' => $notes];
+    }
+
+    // W.I.P — yarn at weaving mills per Weaving P.O, one row for warp and one for weft
+    private function wip(array $f, bool $withRate): array
+    {
+        $asof = $f['asof'];
+        $pos = DB::table('purchase_orders as po')
+            ->leftJoin('vendors as v', 'v.id', '=', 'po.vendor_id')
+            ->leftJoin('products as g', 'g.id', '=', 'po.greige_product_id')
+            ->leftJoin('products as wp', 'wp.id', '=', 'po.warp_product_id')->leftJoin('measurement_units as wu', 'wu.id', '=', 'wp.measurement_unit')
+            ->leftJoin('products as fp', 'fp.id', '=', 'po.weft_product_id')->leftJoin('measurement_units as fu', 'fu.id', '=', 'fp.measurement_unit')
+            ->where('po.type', 'weaving')->whereNull('po.deleted_at')->whereNotIn('po.status', ['Draft', 'Rejected'])
+            ->where('po.order_date', '<=', $asof)
+            ->when($f['vendor_id'], fn($q, $v) => $q->where('po.vendor_id', $v))
+            ->when($f['product_id'], fn($q, $v) => $q->where('po.greige_product_id', $v))
+            ->orderBy('v.name')->orderBy('po.order_no')
+            ->get(['po.id', 'po.order_no', 'v.name as vendor', 'g.name as quality', 'po.item_name', 'po.total_meters_required',
+                   'po.warp_product_id', 'wp.name as warp_name', 'wu.shortcode as warp_unit', 'po.warp_consumption', 'po.warp_required_lbs', 'po.warp_yarn_cost_price',
+                   'po.weft_product_id', 'fp.name as weft_name', 'fu.shortcode as weft_unit', 'po.weft_consumption', 'po.weft_required_lbs', 'po.weft_yarn_cost_price',
+                   'po.weaving_per_meter']);
+        $ids = $pos->pluck('id')->all() ?: [0];
+
+        // yarn at the mill: issued (+), used by greige GRNs (−), anything else is a transfer in / out
+        $ledger = [];
+        foreach (DB::table('yarn_in_process_ledger')->whereIn('purchase_order_id', $ids)->where('entry_date', '<=', $asof)
+            ->groupBy('purchase_order_id', 'product_id', 'reference_type')
+            ->selectRaw('purchase_order_id, product_id, reference_type, SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END) AS qin,
+                         SUM(CASE WHEN quantity < 0 THEN -quantity ELSE 0 END) AS qout,
+                         SUM(CASE WHEN quantity > 0 THEN amount ELSE 0 END) AS ain, SUM(CASE WHEN quantity < 0 THEN -amount ELSE 0 END) AS aout')
+            ->get() as $r) {
+            $k = $r->purchase_order_id . '|' . $r->product_id;
+            $e = $ledger[$k] ?? ['issue' => 0, 'issue_amt' => 0, 'consumed' => 0, 'consumed_amt' => 0, 'tr_in' => 0, 'tr_in_amt' => 0, 'tr_out' => 0, 'tr_out_amt' => 0];
+            if ($r->reference_type === 'Issuance') { $e['issue'] += $r->qin - $r->qout; $e['issue_amt'] += $r->ain - $r->aout; }
+            elseif ($r->reference_type === 'PurchaseReceiving') { $e['consumed'] += $r->qout - $r->qin; $e['consumed_amt'] += $r->aout - $r->ain; }
+            else { $e['tr_in'] += $r->qin; $e['tr_in_amt'] += $r->ain; $e['tr_out'] += $r->qout; $e['tr_out_amt'] += $r->aout; }
+            $ledger[$k] = $e;
+        }
+
+        // fabric: accepted on approved GRNs; rejected on the GRN or at the gate (challan inspection)
+        $grn = DB::table('purchase_receiving_items as gi')->join('purchase_receivings as r', 'r.id', '=', 'gi.purchase_receiving_id')
+            ->whereIn('r.purchase_order_id', $ids)->where('r.status', 'Approved')->whereNull('r.deleted_at')->where('r.receiving_date', '<=', $asof)
+            ->groupBy('r.purchase_order_id')
+            ->selectRaw('r.purchase_order_id, SUM(gi.quantity_received) AS rcv, SUM(gi.quantity_rejected) AS rej, SUM(gi.amount) AS amount')
+            ->get()->keyBy('purchase_order_id');
+        $gate = DB::table('challan_items as ci')->join('challans as c', 'c.id', '=', 'ci.challan_id')
+            ->whereIn('c.purchase_order_id', $ids)->whereNull('c.deleted_at')->where('ci.rejected_qty', '>', 0)
+            ->whereIn('c.status', ['AcceptedWithObjection', 'Rejected'])->whereDate('c.reviewed_at', '<=', $asof)
+            ->groupBy('c.purchase_order_id')->selectRaw('c.purchase_order_id, SUM(ci.rejected_qty) AS rej')
+            ->pluck('rej', 'purchase_order_id');
+
+        $rows = [];
+        foreach ($pos as $po) {
+            $yarns = array_values(array_filter([
+                $po->warp_product_id ? ['label' => 'Warp Wt.', 'id' => $po->warp_product_id, 'name' => $po->warp_name, 'unit' => $po->warp_unit,
+                    'weight' => (float) $po->warp_consumption, 'required' => (float) $po->warp_required_lbs, 'cost' => (float) $po->warp_yarn_cost_price] : null,
+                $po->weft_product_id ? ['label' => 'Weft Wt.', 'id' => $po->weft_product_id, 'name' => $po->weft_name, 'unit' => $po->weft_unit,
+                    'weight' => (float) $po->weft_consumption, 'required' => (float) $po->weft_required_lbs, 'cost' => (float) $po->weft_yarn_cost_price] : null,
+            ]));
+            // same yarn used for warp and weft: share its movements by what each side needs
+            $sameYarn = count($yarns) === 2 && $yarns[0]['id'] === $yarns[1]['id'];
+            $reqTotal = array_sum(array_column($yarns, 'required'));
+
+            $g = $grn[$po->id] ?? null;
+            $fresh = $g ? (float) $g->rcv - (float) $g->rej : 0;
+            $rej = ($g ? (float) $g->rej : 0) + (float) ($gate[$po->id] ?? 0);
+
+            $lines = [];
+            foreach ($yarns as $y) {
+                $e = $ledger[$po->id . '|' . $y['id']] ?? ['issue' => 0, 'issue_amt' => 0, 'consumed' => 0, 'consumed_amt' => 0, 'tr_in' => 0, 'tr_in_amt' => 0, 'tr_out' => 0, 'tr_out_amt' => 0];
+                $share = $sameYarn ? ($reqTotal > 0 ? $y['required'] / $reqTotal : 0.5) : 1;
+                $u = $y['unit'];
+                $issue = $this->toLbs($e['issue'] * $share, $u);
+                $trIn = $this->toLbs($e['tr_in'] * $share, $u);
+                $trOut = $this->toLbs($e['tr_out'] * $share, $u);
+                $consumed = $this->toLbs($e['consumed'] * $share, $u);
+                $inLbs = $issue + $trIn;
+                $inAmt = ($e['issue_amt'] + $e['tr_in_amt']) * $share;
+                $yRate = $inLbs > 0 ? $inAmt / $inLbs : $this->ratePerLbs($y['cost'], $u);
+                $lines[] = [
+                    'yarn' => $y['label'] . ' — ' . $y['name'], 'weight' => round($this->toLbs($y['weight'], $u), 4),
+                    'required' => round($y['required'], 3), 'issued' => round($issue, 3), 'bal_issue' => round($y['required'] - $issue, 3),
+                    'tr_in' => round($trIn, 3), 'tr_out' => round($trOut, 3), 'consumed' => round($consumed, 3),
+                    'wip' => round($issue + $trIn - $trOut - $consumed, 3),
+                    'y_rate' => round($yRate, 2),
+                    'wip_amount' => round($inAmt - ($e['tr_out_amt'] + $e['consumed_amt']) * $share, 2),
+                    'w_per_m' => $this->toLbs($y['weight'], $u) * $yRate,
+                ];
+            }
+
+            $wRate = (float) $po->weaving_per_meter;
+            $fRate = array_sum(array_column($lines, 'w_per_m')) + $wRate;
+            foreach ($lines as $i => $l) {
+                unset($l['w_per_m']);
+                $first = $i === 0;
+                $rows[] = array_merge([
+                    'vendor' => $po->vendor, 'po_no' => $po->order_no, 'po_no_link' => route('purchase_orders.show', $po->id),
+                    'quality' => $first ? ($po->quality ?? $po->item_name) : '',
+                    'po_mtr' => $first ? round((float) $po->total_meters_required, 3) : null,
+                ], $l, [
+                    'rcvd' => $first ? round($fresh + $rej, 3) : null, 'rej' => $first ? round($rej, 3) : null, 'fresh' => $first ? round($fresh, 3) : null,
+                    'w_rate' => $first ? round($wRate, 2) : null, 'f_rate' => $first ? round($fRate, 2) : null,
+                    'cost' => $first ? round($g ? (float) $g->amount : 0, 2) : null,
+                ]);
+            }
+        }
+
+        $cols = [
+            self::col('vendor', 'Supplier/Vendor'), self::col('po_no', 'P.O #', 'link'), self::col('quality', 'Fabric Quality'),
+            self::col('po_mtr', 'P.O Mtr', 'qty', true), self::col('yarn', 'Warp / Weft'), self::col('weight', 'Weight (Lbs/Mtr)', 'rate4'),
+            self::col('required', 'Required Lbs', 'weight', true), self::col('issued', 'Issue Lbs', 'weight', true),
+            self::col('bal_issue', 'Bal. to Issue', 'weight', true), self::col('tr_in', 'TR.In', 'weight', true), self::col('tr_out', 'TR.Out', 'weight', true),
+            self::col('rcvd', 'Rcvd Mtr', 'qty', true), self::col('rej', 'Rej Mtr', 'qty', true), self::col('fresh', 'Fresh Mtr', 'qty', true),
+            self::col('consumed', 'Consumed Lbs', 'weight', true), self::col('wip', 'W.I.P Lbs', 'weight', true),
+        ];
+        if ($withRate) {
+            $cols = array_merge($cols, [
+                self::col('y_rate', 'Y.Rate Avg', 'rate'), self::col('w_rate', 'W.Rate', 'rate'), self::col('f_rate', 'F.Rate', 'rate'),
+                self::col('cost', 'Cost', 'money', true), self::col('wip_amount', 'W.I.P Amount', 'money', true),
+            ]);
+        }
+
+        $notes = [
+            'Two rows per Weaving P.O — warp and weft. Weight is yarn per meter of fabric from the P.O formula; Required Lbs is for the full P.O quantity.',
+            'W.I.P Lbs = Issue Lbs + TR.In − TR.Out − Consumed Lbs: yarn still lying at the weaving mill on ' . date('d-M-Y', strtotime($asof)) . '.',
+            'Consumed Lbs is the yarn booked against greige received (Fresh Mtr). Rejected meters go back to the mill and use no booked yarn.',
+            'No transfer of yarn between Weaving P.Os is recorded yet, so TR.In / TR.Out stay 0 until that document is built.',
+        ];
+        if ($withRate) {
+            $notes[] = 'Y.Rate Avg = average cost per lb of the yarn issued. W.Rate = conversion per meter. F.Rate = (warp weight × warp rate) + (weft weight × weft rate) + W.Rate. '
+                . 'Cost = value of fresh greige received (books). W.I.P Amount = value of the yarn still at the mill.';
+        }
+
+        return ['columns' => $cols, 'rows' => $rows, 'notes' => $notes];
     }
 }
