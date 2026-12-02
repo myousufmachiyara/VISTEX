@@ -17,6 +17,8 @@ class ProcessingReports extends BaseReports
     public static function catalog(): array
     {
         return [
+            'greige_issuance'    => ['title' => 'Daily Greige Issuance',         'filter' => 'range', 'desc' => 'Greige issued to processing mills against Mill (Processing) P.Os, with the greige P.O and GRN it came from.'],
+            'process_arrival'    => ['title' => 'Daily Process Fabric Arrival',  'filter' => 'range', 'desc' => 'Processed fabric received from mills (approved GRNs): A / B / C grades, greige and processing rate per meter.'],
             'mill_stock_summary' => ['title' => 'Stock at Mills — Summary',      'filter' => 'asof',  'desc' => 'Total stock at each vendor mill on a date: waiting, issued for processing, reprocess, rejected, on the way, yarn.'],
             'mill_stock'         => ['title' => 'Stock at Mills — Details',      'filter' => 'asof',  'desc' => 'Every item and lot at vendor mills on a date, with its stage, PO and value.'],
             'mill_payables'      => ['title' => 'Mill Payables (Processing)',    'filter' => 'range', 'desc' => 'Per Processing / Reprocess PO: charges billed, QC claims, PDC and cheques cleared.'],
@@ -30,6 +32,8 @@ class ProcessingReports extends BaseReports
     public function run(string $key, array $f): array
     {
         return match ($key) {
+            'greige_issuance' => $this->greigeIssuance($f),
+            'process_arrival' => $this->processArrival($f),
             'mill_stock_summary' => $this->millStock($f, true),
             'mill_stock' => $this->millStock($f, false),
             'mill_payables' => $this->millPayables($f),
@@ -258,7 +262,7 @@ class ProcessingReports extends BaseReports
             $greige = $orig->sum('greige_cost_amount');
             $processing = $orig->sum('processing_charge_amount');
             $reprocess = $grns->where('purchase_order_id', '!=', $po->id)->sum('processing_charge_amount');
-            $packaging = (float) DB::table('production_order_lines')->where('lot_no', $lot)->sum('packaging_amount');
+            $packaging = (float) DB::table('production_order_lines')->where('lot_no', $lot)->sum('packaging_amount') + $this->packingListPackaging($lot);
             $net = $greige + $processing + $reprocess - $claims;
 
             // Where the lot's value sits now, and what has been sold
@@ -286,6 +290,19 @@ class ProcessingReports extends BaseReports
             'Value in stock covers processed fabric, cut pcs, packed SKUs, leftover and rejection of the lot, at any location.',
             'Invoiced = invoice lines of deliveries from this lot (PKR at the invoice rate); margin = invoiced − cost of what was sold.',
         ]];
+    }
+
+    /** Packaging cost of final packing lists, shared out to each lot by the meters the list took from it. */
+    private function packingListPackaging(string $lot): float
+    {
+        $lists = DB::table('packing_list_sources as s')->join('packing_lists as p', 'p.id', '=', 's.packing_list_id')->where('p.status', 'Final')
+            ->where('s.lot_no', $lot)->groupBy('p.id', 'p.packaging_amount')->selectRaw('p.id, p.packaging_amount, SUM(s.meters) AS lot_m')->get();
+        $total = 0;
+        foreach ($lists as $l) {
+            $all = (float) DB::table('packing_list_sources')->where('packing_list_id', $l->id)->sum('meters');
+            if ($all > 0) $total += (float) $l->packaging_amount * (float) $l->lot_m / $all;
+        }
+        return $total;
     }
 
     /** [cost of goods sold, revenue PKR] for deliveries that took stock from a lot. */
@@ -317,10 +334,17 @@ class ProcessingReports extends BaseReports
         $rows = $jobs->map(function ($j) {
             $items = DB::table('job_order_items')->where('job_id', $j->id)->get(['id', 'quantity', 'quantity_fulfilled']);
             $ids = $items->pluck('id')->all() ?: [0];
+            // Invoiced: lines billed against the order's items, plus commercial invoices raised on the order (production flow)
             $invoiced = (float) DB::table('customer_invoice_items as ii')->join('customer_invoices as i', 'i.id', '=', 'ii.customer_invoice_id')
-                ->whereIn('ii.job_item_id', $ids)->where('i.status', '!=', 'Cancelled')->sum(DB::raw('ii.amount * i.exchange_rate'));
+                ->where('i.status', '!=', 'Cancelled')
+                ->where(fn($q) => $q->whereIn('ii.job_item_id', $ids)->orWhere(fn($q2) => $q2->where('i.format', 'commercial')->where('i.job_id', $j->id)))
+                ->sum(DB::raw('ii.amount * i.exchange_rate'));
+            // Dispatched by packing list (meters on delivered gate passes of the order, less returns)
+            $packed = (float) DB::table('stock_movement_items as mi')->join('stock_movements as m', 'm.id', '=', 'mi.stock_movement_id')
+                ->where('m.job_id', $j->id)->where('m.status', 'Received')->whereNotNull('m.packing_list_id')->whereNull('mi.job_item_id')
+                ->sum(DB::raw('mi.quantity - mi.returned_qty'));
             $cogs = (float) DB::table('stock_movements')->where('job_id', $j->id)->where('status', 'Received')->sum('cogs_amount');
-            $ordered = (float) $items->sum('quantity'); $sent = (float) $items->sum('quantity_fulfilled');
+            $ordered = (float) $items->sum('quantity'); $sent = (float) $items->sum('quantity_fulfilled') + $packed;
             return ['job' => $j->job_no, 'customer' => $j->customer, 'date' => $j->order_date, 'currency' => $j->currency,
                 'ordered' => round($ordered, 3), 'dispatched' => round($sent, 3), 'pct' => $ordered > 0 ? round($sent / $ordered * 100, 1) : null,
                 'invoiced' => round($invoiced, 2), 'cogs' => round($cogs, 2), 'margin' => round($invoiced - $cogs, 2),
@@ -332,7 +356,7 @@ class ProcessingReports extends BaseReports
             self::col('ordered', 'Ordered m', 'qty', true), self::col('dispatched', 'Dispatched m', 'qty', true), self::col('pct', '% sent', 'rate'),
             self::col('invoiced', 'Invoiced (PKR)', 'money', true), self::col('cogs', 'Cost of goods', 'money', true),
             self::col('margin', 'Gross margin', 'money', true), self::col('margin_pct', 'Margin %', 'rate'),
-        ], 'rows' => $rows, 'notes' => ['Approved customer orders dated in the period. Cost of goods = cost of dispatched SKUs (fabric + processing + packaging).']];
+        ], 'rows' => $rows, 'notes' => ['Approved customer orders dated in the period. Dispatched and invoiced include both the packing-list flow and directly dispatched items.', 'Cost of goods = cost of what was dispatched (fabric + processing + packaging).']];
     }
 
     // ── Receivables aging ───────────────────────────────────────────
@@ -369,5 +393,171 @@ class ProcessingReports extends BaseReports
             self::col('over', '90+', 'money', true), self::col('total', 'Outstanding', 'money', true), self::col('on_account', 'On account', 'money', true),
             self::col('net', 'Net due', 'money', true),
         ], 'rows' => $rows, 'notes' => ['Days past the invoice due date. Foreign-currency balances at the invoice rate. Balances use payments and credit notes recorded to date; on account = unapplied receipts + credit notes.']];
+    }
+
+    // ── Greige to mills / processed fabric back ─────────────────────
+
+    private function poTypeLabel(?string $type): string
+    {
+        return match ($type) { 'weaving' => 'Weaving', 'purchase' => 'Greige', 'processing' => 'Processing', default => '—' };
+    }
+
+    /**
+     * Where a greige lot at a mill came from: lot => [greige P.O row, GRN list].
+     * Lots keep the greige P.O number, unless the gate pass to the mill gave them a mill lot number;
+     * then the P.O is the lot the gate pass took out of our warehouse.
+     */
+    private function greigeOrigins(array $lots): array
+    {
+        $lots = array_values(array_filter(array_unique($lots)));
+        if (!$lots) return [];
+        $source = array_combine($lots, $lots);
+        $moved = DB::table('stock_movements as m')
+            ->join('location_stock_ledger as l', fn($j) => $j->on('l.reference_id', '=', 'm.id')->where('l.reference_type', 'StockMovement')
+                ->on('l.location_id', '=', 'm.from_location_id')->where('l.quantity', '<', 0))
+            ->whereNull('m.deleted_at')->whereIn('m.lot_no', $lots)->whereNotNull('l.lot_no')
+            ->get(['m.lot_no as mill_lot', 'l.lot_no as source_lot']);
+        foreach ($moved as $m) $source[$m->mill_lot] = $m->source_lot;
+
+        $pos = $this->poByNumber(array_values($source));
+        $grns = DB::table('purchase_receivings as r')->join('purchase_orders as po', 'po.id', '=', 'r.purchase_order_id')
+            ->whereIn('po.order_no', array_keys($pos) ?: ['-'])->where('r.status', 'Approved')->whereNull('r.deleted_at')
+            ->orderBy('r.receiving_date')->get(['po.order_no', 'r.id', 'r.receiving_no'])->groupBy('order_no');
+
+        $out = [];
+        foreach ($source as $lot => $poNo) {
+            if (!isset($pos[$poNo])) continue;
+            $out[$lot] = ['po' => $pos[$poNo], 'grns' => $grns[$poNo] ?? collect()];
+        }
+        return $out;
+    }
+
+    private function kgFor(float $mtr, $gsmKg): ?float
+    {
+        return (float) $gsmKg > 0 ? round($mtr * (float) $gsmKg, 3) : null;
+    }
+
+    // Daily Greige Issuance — greige issued at the mill against a Mill (Processing) P.O
+    private function greigeIssuance(array $f): array
+    {
+        $lines = DB::table('issuance_items as ii')
+            ->join('issuances as s', 's.id', '=', 'ii.issuance_id')
+            ->join('products as p', 'p.id', '=', 'ii.product_id')
+            ->leftJoin('purchase_orders as mpo', 'mpo.id', '=', 's.purchase_order_id')
+            ->leftJoin('vendors as mv', 'mv.id', '=', DB::raw('COALESCE(s.vendor_id, mpo.vendor_id)'))
+            ->where('s.issue_type', 'greige_processing')->whereNull('s.deleted_at')
+            ->whereBetween('s.issue_date', [$f['from'], $f['to']])
+            ->when($f['product_id'], fn($q, $v) => $q->where('ii.product_id', $v))
+            ->orderBy('s.issue_date')->orderBy('s.issue_no')
+            ->get(['s.id as issuance_id', 's.issue_date', 's.issue_no', 's.remarks', 'mpo.id as mpo_id', 'mpo.order_no as mill_po',
+                   'mv.id as mill_id', 'mv.name as mill', 'p.name as product', 'ii.lot_no', 'ii.quantity', 'ii.rate', 'ii.amount']);
+
+        $origins = $this->greigeOrigins($lines->pluck('lot_no')->all());
+        $rows = [];
+        foreach ($lines as $r) {
+            $o = $origins[$r->lot_no] ?? null;
+            if ($f['vendor_id'] && (int) $r->mill_id !== $f['vendor_id'] && (!$o || !$this->vendorMatches($o['po'], $f['vendor_id']))) continue;
+            $mtr = (float) $r->quantity;
+            $firstGrn = $o ? $o['grns']->first() : null;
+            $rows[] = [
+                'date' => $r->issue_date,
+                'greige_po' => $o['po']->order_no ?? ($r->lot_no ?: '—'), 'greige_po_link' => $o ? route('purchase_orders.show', $o['po']->id) : null,
+                'po_type' => $this->poTypeLabel($o['po']->type ?? null), 'vendor' => $o['po']->vendor ?? '—', 'quality' => $r->product,
+                'grn' => $o ? ($o['grns']->pluck('receiving_no')->implode(', ') ?: '—') : '—',
+                'grn_link' => $o && $o['grns']->count() === 1 ? route('purchase_receivings.show', $firstGrn->id) : null,
+                'mtr' => round($mtr, 3), 'gin' => $r->issue_no, 'gin_link' => route('issuances.show', $r->issuance_id),
+                'kg' => $this->kgFor($mtr, $o['po']->gsm_kg ?? null),
+                'mill_po' => $r->mill_po ?? '—', 'mill_po_link' => $r->mpo_id ? route('purchase_orders.show', $r->mpo_id) : null,
+                'mill' => $r->mill ?? '—',
+                'rate' => round($mtr > 0 && (float) $r->amount > 0 ? (float) $r->amount / $mtr : (float) $r->rate, 2),
+                'amount' => round((float) $r->amount, 2),
+                'remarks' => $r->remarks,
+            ];
+        }
+
+        return ['columns' => [
+            self::col('date', 'Date', 'date'), self::col('greige_po', 'Greige P.O #', 'link'), self::col('po_type', 'P.O Type'),
+            self::col('vendor', 'Supplier/Vendor'), self::col('quality', 'Fabric Quality'), self::col('grn', 'GRN', 'link'),
+            self::col('mtr', 'Mtr', 'qty', true), self::col('gin', 'GIN', 'link'), self::col('kg', 'Kg', 'weight', true),
+            self::col('mill_po', 'Mill P.O', 'link'), self::col('mill', 'Mill Name'), self::col('rate', 'Greige Rate P/Mtr', 'rate'),
+            self::col('amount', 'Amount', 'money', true), self::col('remarks', 'Remarks'),
+        ], 'rows' => $rows, 'notes' => [
+            'GIN is the issuance that hands the greige to the mill against its Mill (Processing) P.O. Greige on its way to the mill (gate pass not yet issued) is not counted.',
+            'Greige P.O / GRN is where the lot came from. Kg is shown where the Weaving P.O has a GSM. Greige Rate is the lot\'s cost per meter.',
+        ]];
+    }
+
+    // Daily Process Fabric Arrival — processed fabric received on approved GRNs of Processing P.Os
+    private function processArrival(array $f): array
+    {
+        $lines = DB::table('purchase_receiving_items as gi')
+            ->join('purchase_receivings as r', 'r.id', '=', 'gi.purchase_receiving_id')
+            ->join('purchase_orders as po', 'po.id', '=', 'r.purchase_order_id')
+            ->leftJoin('purchase_order_items as i', 'i.id', '=', 'gi.purchase_order_item_id')
+            ->leftJoin('vendors as v', 'v.id', '=', 'po.vendor_id')
+            ->leftJoin('service_types as st', 'st.id', '=', 'po.service_type_id')
+            ->leftJoin('products as g', 'g.id', '=', 'po.greige_product_id')
+            ->leftJoin('products as p', 'p.id', '=', 'gi.product_id')
+            ->where('po.type', 'processing')->where('r.status', 'Approved')->whereNull('r.deleted_at')
+            ->whereBetween('r.receiving_date', [$f['from'], $f['to']])
+            ->when($f['vendor_id'], fn($q, $v) => $q->where('po.vendor_id', $v))
+            ->when($f['product_id'], fn($q, $v) => $q->where(fn($w) => $w->where('gi.product_id', $v)->orWhere('po.greige_product_id', $v)))
+            ->orderBy('r.receiving_date')->orderBy('r.receiving_no')
+            ->get(['r.id as receiving_id', 'r.receiving_date', 'r.receiving_no', 'r.greige_consumed_meta', 'r.greige_cost_amount', 'r.processing_charge_amount',
+                   'po.id as po_id', 'po.order_no', 'po.fabric_specs', 'v.name as mill', 'st.name as service', 'g.name as greige', 'p.name as product',
+                   'i.collection', 'i.design', 'i.pattern_code', 'i.rate as p_rate',
+                   'gi.quantity_received', 'gi.quantity_rejected', 'gi.qty_a', 'gi.qty_b', 'gi.qty_c', 'gi.amount']);
+
+        // accepted meters per GRN, to share its greige and processing cost over its lines
+        $accepted = fn($r) => (float) $r->quantity_received - (float) $r->quantity_rejected;
+        $grnAccepted = $lines->groupBy('receiving_id')->map(fn($g) => $g->sum($accepted));
+
+        $metaLots = [];
+        foreach ($lines as $r) foreach (json_decode((string) $r->greige_consumed_meta, true) ?: [] as $m) $metaLots[] = $m['lot_no'] ?? null;
+        $origins = $this->greigeOrigins($metaLots);
+
+        $rows = [];
+        foreach ($lines as $r) {
+            $acc = $accepted($r);
+            $a = (float) $r->qty_a; $b = (float) $r->qty_b; $c = (float) $r->qty_c;
+            if ($a + $b + $c <= 0) $a = $acc;     // GRNs saved before grading: all accepted meters count as A
+            $total = $a + $b + $c;
+            $share = ($grnAccepted[$r->receiving_id] ?? 0) > 0 ? $acc / $grnAccepted[$r->receiving_id] : 0;
+            $greigeCost = (float) $r->greige_cost_amount * $share;
+            $procCost = (float) $r->processing_charge_amount * $share;
+
+            $o = null;
+            foreach (json_decode((string) $r->greige_consumed_meta, true) ?: [] as $m) { $o = $origins[$m['lot_no'] ?? ''] ?? null; if ($o) break; }
+            $specs = json_decode((string) $r->fabric_specs, true) ?: [];
+
+            $rows[] = [
+                'date' => $r->receiving_date, 'mill_po' => $r->order_no, 'mill_po_link' => route('purchase_orders.show', $r->po_id), 'mill' => $r->mill,
+                'greige_po' => $o['po']->order_no ?? '—', 'greige_po_link' => $o ? route('purchase_orders.show', $o['po']->id) : null,
+                'po_type' => $this->poTypeLabel($o['po']->type ?? null), 'vendor' => $o['po']->vendor ?? '—',
+                'quality' => $r->greige ?? $r->product, 'collection' => $r->collection, 'design' => $r->design ?: $r->pattern_code,
+                'process' => $r->service, 'finish_width' => $specs['finished_width'] ?? null,
+                'a' => round($a, 3), 'b' => round($b, 3), 'c' => round($c, 3), 'total' => round($total, 3),
+                'kg' => $this->kgFor($total, $o['po']->gsm_kg ?? null),
+                'w_rate' => $acc > 0 ? round($greigeCost / $acc, 2) : null,
+                'p_rate' => $acc > 0 && $procCost > 0 ? round($procCost / $acc, 2) : round((float) $r->p_rate, 2),
+                'total_rate' => $acc > 0 ? round((float) $r->amount / $acc, 2) : null,
+                'amount' => round((float) $r->amount, 2),
+                'grn' => $r->receiving_no, 'grn_link' => route('purchase_receivings.show', $r->receiving_id),
+            ];
+        }
+
+        return ['columns' => [
+            self::col('date', 'Date', 'date'), self::col('mill_po', 'Mill P.O #', 'link'), self::col('mill', 'Mill Name'),
+            self::col('greige_po', 'Greige P.O #', 'link'), self::col('po_type', 'P.O Type'), self::col('vendor', 'Supplier/Vendor'),
+            self::col('quality', 'Fabric Quality'), self::col('collection', 'Collection'), self::col('design', 'Design'),
+            self::col('process', 'Process Type'), self::col('finish_width', 'Finish Width'),
+            self::col('a', 'A', 'qty', true), self::col('b', 'B', 'qty', true), self::col('c', 'C', 'qty', true), self::col('total', 'Total', 'qty', true),
+            self::col('kg', 'Kg', 'weight', true), self::col('w_rate', 'W.Rate', 'rate'), self::col('p_rate', 'P.Rate', 'rate'),
+            self::col('total_rate', 'Total Rate', 'rate'), self::col('amount', 'Amount', 'money', true), self::col('grn', 'GRN', 'link'),
+        ], 'rows' => $rows, 'notes' => [
+            'A / B / C are the graded meters accepted on the GRN; Total = A + B + C. Rejected meters are not included.',
+            'W.Rate = greige cost per processed meter, P.Rate = processing charge per meter, Total Rate = W.Rate + P.Rate (the GRN value per meter).',
+            'Kg is worked out from the greige GSM on the Weaving P.O, where it is set.',
+        ]];
     }
 }
