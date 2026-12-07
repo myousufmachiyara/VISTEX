@@ -114,13 +114,14 @@
         {{-- ═══════════════════════════════════════════════════════ --}}
         {{-- PRODUCTION — Yarn Issue, Stock Movement, Processing        --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
-        @if(auth()->user()->canAny(['issuances.index','stock_movements.index','processing_issues.index','production_orders.index','production_masters.index','cutting_programs.index']))
-        <li class="nav-parent {{ request()->routeIs('issuances.*','stock_movements.*','processing_issues.*','production.*','job_production.*','production_masters.*','cutting_programs.*') ? 'nav-expanded active' : '' }}">
+        @if(auth()->user()->canAny(['opening_stock.index','issuances.index','stock_movements.index','processing_issues.index','production_orders.index','production_masters.index','cutting_programs.index']))
+        <li class="nav-parent {{ request()->routeIs('opening_stock.*','issuances.*','stock_movements.*','processing_issues.*','production.*','job_production.*','production_masters.*','cutting_programs.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-industry"></i><span>Production</span></a>
           <ul class="nav nav-children">
             @can('production_orders.index')<li class="{{ request()->routeIs('job_production.*')?'active':'' }}"><a class="nav-link" href="{{ route('job_production.index') }}">Production Orders</a></li>@endcan
             @can('cutting_programs.index')<li class="{{ request()->routeIs('cutting_programs.*')?'active':'' }}"><a class="nav-link" href="{{ route('cutting_programs.index') }}">Cutting Program</a></li>@endcan
             @can('production_masters.index')<li class="{{ request()->routeIs('production_masters.*')?'active':'' }}"><a class="nav-link" href="{{ route('production_masters.index') }}">Production Masters</a></li>@endcan
+            @can('opening_stock.index')<li class="{{ request()->routeIs('opening_stock.*')?'active':'' }}"><a class="nav-link" href="{{ route('opening_stock.index') }}">Opening Stock</a></li>@endcan
             @can('issuances.index')<li class="{{ request()->routeIs('issuances.*')?'active':'' }}"><a class="nav-link" href="{{ route('issuances.index') }}">Issuance</a></li>@endcan
             @can('stock_movements.index')<li class="{{ request()->routeIs('stock_movements.*') && !request()->routeIs('stock_movements.gate') ?'active':'' }}"><a class="nav-link" href="{{ route('stock_movements.index') }}">Stock Movement</a></li>@endcan
             @can('stock_movements.gate')<li class="{{ request()->routeIs('stock_movements.gate')?'active':'' }}"><a class="nav-link" href="{{ route('stock_movements.gate') }}">Gate Out</a></li>@endcan
