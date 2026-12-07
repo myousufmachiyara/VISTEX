@@ -308,6 +308,21 @@ Route::middleware(['auth'])->group(function () {
     // ════════════════════════════════════════════════════════════════
     // OPERATIONAL 5 — PURCHASE RECEIVING (all 3 types) + RETURNS
     // ════════════════════════════════════════════════════════════════
+    // Opening stock at go-live: own warehouses + greige lying at the mills
+    Route::prefix('opening-stock')->name('opening_stock.')->group(function () {
+        $c = \App\Http\Controllers\OpeningStockController::class;
+        Route::get('/',               [$c, 'index'])        ->name('index')         ->middleware('check.permission:opening_stock.index');
+        Route::get('create',          [$c, 'create'])       ->name('create')        ->middleware('check.permission:opening_stock.create');
+        Route::get('template',        [$c, 'template'])     ->name('template')      ->middleware('check.permission:opening_stock.create');
+        Route::post('import-preview', [$c, 'importPreview'])->name('import_preview')->middleware('check.permission:opening_stock.create');
+        Route::post('/',              [$c, 'store'])        ->name('store')         ->middleware('check.permission:opening_stock.create');
+        Route::get('{id}',            [$c, 'show'])         ->name('show')          ->middleware('check.permission:opening_stock.index')->whereNumber('id');
+        Route::get('{id}/edit',       [$c, 'edit'])         ->name('edit')          ->middleware('check.permission:opening_stock.edit')->whereNumber('id');
+        Route::put('{id}',            [$c, 'update'])       ->name('update')        ->middleware('check.permission:opening_stock.edit')->whereNumber('id');
+        Route::post('{id}/approve',   [$c, 'approve'])      ->name('approve')       ->middleware('check.permission:opening_stock.approve')->whereNumber('id');
+        Route::delete('{id}',         [$c, 'destroy'])      ->name('destroy')       ->middleware('check.permission:opening_stock.delete')->whereNumber('id');
+    });
+
     // Mill bills: the mill's processing bill matched to its GRNs
     Route::prefix('mill-bills')->name('mill_bills.')->group(function () {
         $c = \App\Http\Controllers\MillBillController::class;
