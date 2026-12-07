@@ -399,7 +399,7 @@ class ProcessingReports extends BaseReports
 
     private function poTypeLabel(?string $type): string
     {
-        return match ($type) { 'weaving' => 'Weaving', 'purchase' => 'Greige', 'processing' => 'Processing', default => '—' };
+        return match ($type) { 'weaving' => 'Weaving', 'purchase' => 'Greige', 'processing' => 'Processing', 'opening' => 'Opening Stock', default => '—' };
     }
 
     /**
@@ -427,7 +427,21 @@ class ProcessingReports extends BaseReports
         $out = [];
         foreach ($source as $lot => $poNo) {
             if (!isset($pos[$poNo])) continue;
-            $out[$lot] = ['po' => $pos[$poNo], 'grns' => $grns[$poNo] ?? collect()];
+            $out[$lot] = ['po' => $pos[$poNo], 'grns' => $grns[$poNo] ?? collect(), 'link' => route('purchase_orders.show', $pos[$poNo]->id)];
+        }
+
+        // lots that came from Opening Stock: show the opening document and the weaver it came from
+        $missing = array_values(array_filter(array_unique(array_values($source)), fn($l) => !isset($pos[$l])));
+        if ($missing && \Illuminate\Support\Facades\Schema::hasTable('opening_stock_items')) {
+            $opening = DB::table('opening_stock_items as i')->join('opening_stocks as o', 'o.id', '=', 'i.opening_stock_id')
+                ->whereIn('i.lot_no', $missing)->where('o.status', 'Approved')->whereNull('o.deleted_at')
+                ->get(['i.lot_no', 'i.supplier_name', 'o.id', 'o.doc_no'])->keyBy('lot_no');
+            foreach ($source as $lot => $srcLot) {
+                if (isset($out[$lot]) || !isset($opening[$srcLot])) continue;
+                $op = $opening[$srcLot];
+                $out[$lot] = ['po' => (object) ['id' => null, 'order_no' => $op->doc_no, 'type' => 'opening', 'gsm_kg' => null, 'vendor' => $op->supplier_name ?: '—'],
+                    'grns' => collect(), 'link' => route('opening_stock.show', $op->id)];
+            }
         }
         return $out;
     }
@@ -456,12 +470,12 @@ class ProcessingReports extends BaseReports
         $rows = [];
         foreach ($lines as $r) {
             $o = $origins[$r->lot_no] ?? null;
-            if ($f['vendor_id'] && (int) $r->mill_id !== $f['vendor_id'] && (!$o || !$this->vendorMatches($o['po'], $f['vendor_id']))) continue;
+            if ($f['vendor_id'] && (int) $r->mill_id !== $f['vendor_id'] && (!$o || !$o['po']->id || !$this->vendorMatches($o['po'], $f['vendor_id']))) continue;
             $mtr = (float) $r->quantity;
             $firstGrn = $o ? $o['grns']->first() : null;
             $rows[] = [
                 'date' => $r->issue_date,
-                'greige_po' => $o['po']->order_no ?? ($r->lot_no ?: '—'), 'greige_po_link' => $o ? route('purchase_orders.show', $o['po']->id) : null,
+                'greige_po' => $o['po']->order_no ?? ($r->lot_no ?: '—'), 'greige_po_link' => $o['link'] ?? null,
                 'po_type' => $this->poTypeLabel($o['po']->type ?? null), 'vendor' => $o['po']->vendor ?? '—', 'quality' => $r->product,
                 'grn' => $o ? ($o['grns']->pluck('receiving_no')->implode(', ') ?: '—') : '—',
                 'grn_link' => $o && $o['grns']->count() === 1 ? route('purchase_receivings.show', $firstGrn->id) : null,
@@ -532,7 +546,7 @@ class ProcessingReports extends BaseReports
 
             $rows[] = [
                 'date' => $r->receiving_date, 'mill_po' => $r->order_no, 'mill_po_link' => route('purchase_orders.show', $r->po_id), 'mill' => $r->mill,
-                'greige_po' => $o['po']->order_no ?? '—', 'greige_po_link' => $o ? route('purchase_orders.show', $o['po']->id) : null,
+                'greige_po' => $o['po']->order_no ?? '—', 'greige_po_link' => $o['link'] ?? null,
                 'po_type' => $this->poTypeLabel($o['po']->type ?? null), 'vendor' => $o['po']->vendor ?? '—',
                 'quality' => $r->greige ?? $r->product, 'collection' => $r->collection, 'design' => $r->design ?: $r->pattern_code,
                 'process' => $r->service, 'finish_width' => $specs['finished_width'] ?? null,
