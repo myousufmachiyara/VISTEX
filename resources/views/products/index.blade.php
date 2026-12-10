@@ -8,6 +8,10 @@
     <header class="card-header d-flex justify-content-between align-items-center">
       <h2 class="card-title">Products</h2>
       <div>
+        <a href="{{ route('products.export', request()->only('category_id')) }}" class="btn btn-outline-success me-1"
+           title="{{ request('category_id') ? 'Export the products of this category' : 'Export all products' }}">
+          <i class="fa fa-file-excel"></i> Export
+        </a>
         @can('products.create')
         <a href="{{ route('products.import_xero.form') }}" class="btn btn-outline-secondary me-1">Import (Xero)</a>
         <a href="{{ route('products.import.form') }}" class="btn btn-outline-primary me-1">Import CSV</a>
