@@ -167,6 +167,70 @@ class ProductController extends Controller
         }
     }
 
+    // Export every product (or one category, if filtered) as a CSV that opens in Excel
+    public function export(Request $request)
+    {
+        $products = Product::with('category', 'measurementUnit')
+            ->when($request->filled('category_id'), fn($q) => $q->where('category_id', $request->category_id))
+            ->orderBy('name')
+            ->get();
+
+        // stock in hand across all locations (our warehouses + mills), from the stock ledger
+        $stock = \Illuminate\Support\Facades\DB::table('location_stock_ledger')
+            ->whereIn('product_id', $products->pluck('id'))
+            ->groupBy('product_id')
+            ->selectRaw('product_id, SUM(quantity) AS qty')
+            ->pluck('qty', 'product_id');
+
+        // one column for every category field used by these products (count, GSM, width ...)
+        $attrKeys = [];
+        foreach ($products as $p) {
+            foreach ((array) ($p->attributes ?? []) as $k => $v) $attrKeys[$k] = true;
+        }
+        $attrKeys = array_keys($attrKeys);
+
+        $header = array_merge(
+            ['name', 'sku', 'category_code', 'category', 'unit_shortcode', 'description', 'opening_stock', 'reorder_level',
+             'selling_price', 'stock_in_hand', 'is_active', 'track_lots', 'created_at'],
+            $attrKeys
+        );
+
+        $category = $request->filled('category_id') ? ProductCategory::find($request->category_id) : null;
+        $fileName = 'products' . ($category ? '-' . Str::slug($category->name) : '') . '-' . now()->format('Y-m-d') . '.csv';
+
+        Log::info('[Product] Exported', ['count' => $products->count(), 'category_id' => $request->category_id, 'by' => auth()->id()]);
+
+        return response()->streamDownload(function () use ($products, $stock, $header, $attrKeys) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // so Excel reads names with special characters correctly
+            fputcsv($out, $header);
+            foreach ($products as $p) {
+                $attrs = (array) ($p->attributes ?? []);
+                $row = [
+                    $p->name,
+                    $p->sku,
+                    $p->category->code ?? '',
+                    $p->category->name ?? '',
+                    $p->measurementUnit->shortcode ?? '',
+                    $p->description,
+                    (float) $p->opening_stock,
+                    $p->reorder_level !== null ? (float) $p->reorder_level : '',
+                    (float) $p->selling_price,
+                    round((float) ($stock[$p->id] ?? 0), 3),
+                    $p->is_active ? 1 : 0,
+                    $p->track_lots ? 1 : 0,
+                    optional($p->created_at)->format('Y-m-d'),
+                ];
+                foreach ($attrKeys as $k) {
+                    $v = $attrs[$k] ?? '';
+                    $row[] = is_array($v) ? implode(', ', $v) : $v;
+                }
+                fputcsv($out, $row);
+            }
+            fclose($out);
+        }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     // AJAX: category-specific field schema, for the create/edit form's dynamic section
     public function attributeSchema($categoryId)
     {
