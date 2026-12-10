@@ -141,6 +141,7 @@ Route::middleware(['auth'])->group(function () {
     Route::prefix('products')->name('products.')->group(function () {
         Route::get('/',                              [ProductController::class, 'index'])          ->name('index')  ->middleware('check.permission:products.index');
         Route::get('create',                         [ProductController::class, 'create'])         ->name('create') ->middleware('check.permission:products.create');
+        Route::get('export',                         [ProductController::class, 'export'])         ->name('export') ->middleware('check.permission:products.index');
         Route::post('/',                              [ProductController::class, 'store'])          ->name('store')  ->middleware('check.permission:products.create');
         Route::get('{id}/edit',                       [ProductController::class, 'edit'])           ->name('edit')   ->middleware('check.permission:products.edit');
         Route::put('{id}',                            [ProductController::class, 'update'])         ->name('update') ->middleware('check.permission:products.edit');
