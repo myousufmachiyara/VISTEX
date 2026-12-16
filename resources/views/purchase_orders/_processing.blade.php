@@ -5,6 +5,15 @@
 @endphp
 <div id="processingSection" style="display:none">
   <hr>
+  <div class="border rounded p-2 mb-3 bg-light">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <strong class="me-1"><i class="fa fa-file-pdf text-danger"></i> Fill from Mill PO PDF</strong>
+      <input type="file" id="millPoPdf" accept="application/pdf,.pdf" class="form-control form-control-sm" style="max-width:340px">
+      <button type="button" class="btn btn-sm btn-primary" id="millPoPdfBtn">Read PDF</button>
+      <small class="text-muted">Fills the mill, dates, fabric details, lines, notes and lab requirements. Check them, then save. The PDF is attached to the PO.</small>
+    </div>
+    <div id="millPoPdfResult" class="small mt-2" style="display:none"></div>
+  </div>
   <h6>Customer Order &amp; Program</h6>
   <div class="row">
     <div class="col-md-5 mb-3">
