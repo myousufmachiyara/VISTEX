@@ -47,4 +47,24 @@ Route::middleware('auth:sanctum')->group(function () {
     // PDC (read-only for mobile, for now)
     Route::get('/pdcs', [PdcApiController::class, 'index']);
     Route::get('/pdcs/{id}', [PdcApiController::class, 'show']);
+
+    // ── Mobile app: every web module through the web controllers (see App\Support\Mobile) ──
+    Route::prefix('m')->group(function () {
+        $m = \App\Http\Controllers\Api\MobileController::class;
+        Route::get('menu', [$m, 'menu']);
+        Route::get('options/{route}', [$m, 'options'])->where('route', '[A-Za-z0-9_.\-]+');
+        Route::get('file', [$m, 'file']);
+        Route::get('file-link', [$m, 'fileLink']);
+        Route::get('reports', [\App\Http\Controllers\Api\MobileReportController::class, 'index']);
+        Route::get('reports/{group}/{key}', [\App\Http\Controllers\Api\MobileReportController::class, 'show']);
+        Route::get('{module}/forms/{form}', [$m, 'form']);
+        Route::post('{module}/forms/{form}', [$m, 'submit']);
+        Route::post('{module}/forms/{form}/preview', [$m, 'preview']);
+        Route::post('{module}/{id}/actions/{index}', [$m, 'runAction'])->whereNumber('id')->whereNumber('index');
+        Route::get('{module}/{id}', [$m, 'show'])->whereNumber('id');
+        Route::get('{module}', [$m, 'index']);
+    });
 });
+
+// Mobile app: prints / exports opened in the phone's browser through a short-lived signed link
+Route::get('m/file-signed', [\App\Http\Controllers\Api\MobileController::class, 'fileSigned'])->name('mobile.file.signed')->middleware('signed');
