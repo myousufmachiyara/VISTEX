@@ -157,8 +157,8 @@
   // Read in the browser with pdf.js; nothing is saved until the form is saved.
   // Turns pdf.js text items (grouped into lines of cells) into the PO's fields, lines, notes and lab requirements.
   function millPoParse(pages) {
-    // pages: [[{str,x,y,w}]] -> lines of cells
-    const lines = [];
+    // pages: [[{str,x,y,w}]] -> lines of cells (geo keeps each cell's x range, to read table columns)
+    const lines = [], geo = [];
     pages.forEach(items => {
       const rows = [];
       items.filter(i => i.str.trim() !== '').sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => {
@@ -173,7 +173,9 @@
           if (last && i.x - last.end < 6) { last.text += (i.x - last.end > 1 ? ' ' : '') + i.str; last.end = i.x + i.w; }
           else cells.push({ text: i.str, x: i.x, end: i.x + i.w });
         });
-        lines.push(cells.map(c => c.text.replace(/\s+/g, ' ').trim()).filter(Boolean));
+        const kept = cells.map(c => ({ ...c, text: c.text.replace(/\s+/g, ' ').trim() })).filter(c => c.text);
+        lines.push(kept.map(c => c.text));
+        geo.push(kept);
       });
     });
     const flat = l => l.join(' ');
@@ -182,7 +184,7 @@
     const out = { fields: {}, items: [], notes: [], lab: [] };
     const LABELS = ['PO Number', 'PO Date', 'Mill', 'Delivery Date', 'Program', 'PO Type', 'Fabric Quality', 'Process', 'Greige Width',
                     'Finished Width', 'Finished GSM', 'Dyestuff', 'Finish', 'Customer PO', 'Customer'];
-    let section = '';
+    let section = '', cols = null;
     for (let li = 0; li < lines.length; li++) {
       const l = lines[li], t = flat(l), up = t.toUpperCase();
       if (/^LINE ITEMS/.test(up)) { section = 'items'; continue; }
@@ -191,9 +193,26 @@
       if (/^APPROVED BY|^PURCHASE ORDER DETAILS|^FABRIC DETAILS/.test(up)) { section = up.startsWith('APPROVED') ? 'end' : ''; continue; }
       if (/Page \d+\s*$/.test(t) && l.length <= 3) continue;
       if (section === 'items') {
-        if (/^S\.?\s?No/i.test(l[0])) continue;
+        // header row: remember where each column sits, so blank cells (e.g. no rate yet) don't shift the values
+        if (/^S\.?\s?No/i.test(l[0])) {
+          cols = geo[li].map(c => ({ key: /^S\.?\s?No/i.test(c.text) ? 'sno' : /collection/i.test(c.text) ? 'collection' : /pattern/i.test(c.text) ? 'pattern'
+            : /qty|quantity/i.test(c.text) ? 'qty' : /rate/i.test(c.text) ? 'rate' : /amount/i.test(c.text) ? 'amount' : 'description', mid: (c.x + c.end) / 2 }));
+          continue;
+        }
         if (/^TOTAL/i.test(l[0]) || /TOTAL/.test(up) && !/^\d+$/.test(l[0])) { section = ''; continue; }
-        if (/^\d+$/.test(l[0]) && l.length >= 6) {
+        if (!/^\d+$/.test(l[0])) continue;
+        if (cols) {
+          const v = { sno: [], collection: [], pattern: [], description: [], qty: [], rate: [], amount: [] };
+          geo[li].forEach(c => {
+            const mid = (c.x + c.end) / 2;
+            const col = cols.reduce((a, b) => Math.abs(b.mid - mid) < Math.abs(a.mid - mid) ? b : a);
+            v[col.key].push(c.text);
+          });
+          const txt = k => v[k].join(' ').replace(/^[—–\-]+$/, '').trim();
+          const n = k => txt(k) === '' ? 0 : (num(txt(k)) || 0);
+          if (n('qty') > 0) out.items.push({ collection: txt('collection'), pattern_code: txt('pattern'), description: v.description.join(' - ').replace(/^[—–\-]+$/, '').trim(),
+            quantity: n('qty'), rate: n('rate'), amount: n('amount') });
+        } else if (l.length >= 6) {
           const c = l.slice();
           const amount = num(c.pop()), rate = num(c.pop()), qty = num(c.pop());
           const [sno, collection, pattern, ...rest] = c;
@@ -201,6 +220,8 @@
         }
         continue;
       }
+      // a revision note under the table ("REVISION 1 - 15 Dec 2026: ...") goes to the notes
+      if (section === '' && /^REVISION\s+\d+/.test(up)) { out.notes.push(t); continue; }
       if (section === 'notes') {
         const m = t.match(/^(\d+)[.)]\s*(.*)$/);
         if (m) out.notes.push(m[2]); else if (out.notes.length) out.notes[out.notes.length - 1] += ' ' + t;
@@ -330,13 +351,15 @@
       const j = jobLines.find(x => norm(x.pattern_code) && norm(x.pattern_code) === norm(it.pattern_code));
       if (j) linked++;
       addProcRow({ collection: it.collection, pattern_code: it.pattern_code, color_scheme: it.description, design: j ? j.design : '',
-        product_id: j ? j.product_id : '', quantity: it.quantity, rate: it.rate, job_item_id: j ? j.id : '', ordered: j ? j.ordered : '' });
+        product_id: j ? j.product_id : '', quantity: it.quantity, rate: it.rate || '', job_item_id: j ? j.id : '', ordered: j ? j.ordered : '' });
     });
     recalcProcTotal();
-    const qty = d.items.reduce((a, b) => a + b.quantity, 0), amt = d.items.reduce((a, b) => a + (b.amount || b.quantity * b.rate), 0);
+    const qty = d.items.reduce((a, b) => a + b.quantity, 0), amt = d.items.reduce((a, b) => a + (b.amount || b.quantity * (b.rate || 0)), 0);
     ok.push(`Lines: <b>${d.items.length}</b> · ${fmt(qty, 0)} m · Rs ${fmt(amt, 0)}`);
     if (jobId) (linked === d.items.length ? ok : warn).push(`Linked to the customer order: <b>${linked} of ${d.items.length}</b> lines (by Pattern #)`);
-    const mism = d.items.filter(it => it.amount && Math.abs(it.quantity * it.rate - it.amount) > 1).length;
+    const noRate = d.items.filter(it => !it.rate).length;
+    if (noRate) warn.push(`${noRate} line(s) have no rate in the PDF — enter the rate on the form`);
+    const mism = d.items.filter(it => it.amount && it.rate && Math.abs(it.quantity * it.rate - it.amount) > 1).length;
     if (mism) warn.push(`${mism} line(s) in the PDF have Qty × Rate different from their Amount — the form uses Qty × Rate`);
 
     if (d.lab.length) { $('#labReqBody').empty(); labIdx = 0; d.lab.forEach(r => addLabReqRow(r.label, r.value)); ok.push(`Lab requirements: <b>${d.lab.length}</b>`); }
