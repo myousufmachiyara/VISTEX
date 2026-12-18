@@ -301,9 +301,24 @@ class IssuanceController extends Controller
 
     public function show($id)
     {
-        $issuance = Issuance::with('items.product.measurementUnit', 'items.jobItem', 'purchaseOrder.vendor', 'job.customer', 'sourceLocation', 'destinationLocation', 'creator')->findOrFail($id);
+        $issuance = Issuance::with('items.product.measurementUnit', 'items.jobItem', 'purchaseOrder.vendor', 'job.customer', 'sourceLocation', 'destinationLocation', 'creator', 'gateOutUser')->findOrFail($id);
         $requirement = $issuance->isForCutting() && $issuance->job ? $this->service->jobRequirement($issuance->job->load('items')) : [];
         return view('issuances.show', compact('issuance', 'requirement'));
+    }
+
+    /** Gatekeeper checks the yarn against the issuance and lets it out of the warehouse. */
+    public function gateOut(Request $request, $id)
+    {
+        $issuance = Issuance::findOrFail($id);
+        if (!$issuance->awaitsGate()) return back()->with('error', $issuance->needsGatePass() ? 'This yarn has already left the gate.' : 'Greige issued at the mill does not go through the gate.');
+        $data = $request->validate(['vehicle_no' => 'nullable|string|max:50', 'driver_name' => 'nullable|string|max:100',
+            'driver_contact' => 'nullable|string|max:50', 'gate_remarks' => 'nullable|string|max:500']);
+        $issuance->update([
+            'vehicle_no' => $data['vehicle_no'] ?: $issuance->vehicle_no, 'driver_name' => $data['driver_name'] ?: $issuance->driver_name,
+            'driver_contact' => $data['driver_contact'] ?: $issuance->driver_contact, 'gate_remarks' => $data['gate_remarks'] ?? null,
+            'gate_out_at' => now(), 'gate_out_by' => auth()->id(), 'updated_by' => auth()->id(),
+        ]);
+        return back()->with('success', $issuance->issue_no . ' — yarn let out through the gate.');
     }
 
     public function destroy($id)
@@ -324,7 +339,7 @@ class IssuanceController extends Controller
 
     public function print($id)
     {
-        $issuance = Issuance::with('items.product.measurementUnit', 'items.jobItem', 'purchaseOrder.vendor', 'job.customer', 'sourceLocation', 'destinationLocation')->findOrFail($id);
+        $issuance = Issuance::with('items.product.measurementUnit', 'items.jobItem', 'purchaseOrder.vendor', 'job.customer', 'sourceLocation', 'destinationLocation', 'gateOutUser')->findOrFail($id);
         $cutting = $issuance->isForCutting();
 
         $pdf = new \App\Services\myPDF();
@@ -340,7 +355,7 @@ class IssuanceController extends Controller
 
         $pdf->SetFont('helvetica', 'B', 16);
         $pdf->SetXY(110, 10);
-        $pdf->Cell(90, 8, strtoupper($issuance->type_label), 0, 1, 'R');
+        $pdf->Cell(90, 8, $issuance->needsGatePass() ? 'YARN ISSUANCE — GATE PASS' : strtoupper($issuance->type_label), 0, 1, 'R');
         $pdf->SetFont('helvetica', '', 9);
         $pdf->SetXY(110, 18);
         $pdf->Cell(90, 6, $issuance->issue_no . '  ·  ' . $issuance->issue_date->format('d-M-Y'), 0, 1, 'R');
@@ -355,7 +370,8 @@ class IssuanceController extends Controller
             <tr><td><b>Vehicle No.</b></td><td>' . e($issuance->vehicle_no ?: '-') . '</td>
                 <td><b>Total Bags</b></td><td>' . ($issuance->no_of_bags !== null ? rtrim(rtrim(number_format((float) $issuance->no_of_bags, 2), '0'), '.') : '-') . '</td></tr>
             <tr><td><b>Driver</b></td><td>' . e($issuance->driver_name ?: '-') . '</td>
-                <td><b>Driver Contact</b></td><td>' . e($issuance->driver_contact ?: '-') . '</td></tr>') . '
+                <td><b>Driver Contact</b></td><td>' . e($issuance->driver_contact ?: '-') . '</td></tr>') . ($issuance->needsGatePass() ? '
+            <tr><td><b>Gate Out</b></td><td colspan="3">' . ($issuance->gate_out_at ? e($issuance->gate_out_at->format('d-M-Y H:i') . ' · ' . ($issuance->gateOutUser->name ?? '') . ($issuance->gate_remarks ? ' · ' . $issuance->gate_remarks : '')) : 'Not yet — to be checked and let out at the gate') . '</td></tr>' : '') . '
         </table>';
         $pdf->SetFont('helvetica', '', 10);
         $pdf->writeHTML($info, true, false, false, false, '');

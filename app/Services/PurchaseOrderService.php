@@ -440,6 +440,24 @@ class PurchaseOrderService
         return $order->fresh();
     }
 
+    /** Approved by mistake / needs changes: back to Draft so the creator can edit and resubmit. Only while nothing has happened against it. */
+    public function revertApproval(PurchaseOrder $order, int $userId, string $reason): PurchaseOrder
+    {
+        if ($order->status !== PurchaseOrder::STATUS_APPROVED) {
+            throw new \Exception("{$order->order_no} cannot be reverted: " . ($order->status === PurchaseOrder::STATUS_ISSUED
+                ? 'material has already been issued against it — reverse the issuance first.' : 'only an Approved PO with nothing received or issued can be reverted.'));
+        }
+        if ($order->isReprocess()) throw new \Exception('A reprocess order cannot be reverted.');
+        if ($why = $order->revertBlocker()) throw new \Exception("{$order->order_no} cannot be reverted: {$why}");
+
+        $by = \App\Models\User::find($userId)?->name;
+        $order->update(['status' => PurchaseOrder::STATUS_DRAFT, 'approved_by' => null, 'approved_at' => null, 'submitted_by' => null, 'submitted_at' => null,
+            'rejection_reason' => 'Approval reverted' . ($by ? ' by ' . $by : '') . ' on ' . now()->format('d-M-Y') . ': ' . $reason, 'updated_by' => $userId]);
+
+        $this->notifyCreator($order, 'po_reverted', 'PO approval reverted', "{$order->order_no} is back in Draft: {$reason}");
+        return $order->fresh();
+    }
+
     public function reject(PurchaseOrder $order, int $approverId, string $reason): PurchaseOrder
     {
         if ($order->status !== PurchaseOrder::STATUS_PENDING) throw new \Exception('Only a Pending PO can be rejected.');

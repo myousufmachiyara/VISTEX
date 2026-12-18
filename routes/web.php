@@ -263,6 +263,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('{id}/recall',                       [PurchaseOrderController::class, 'recall'])             ->name('recall') ->middleware('check.permission:purchase_orders.create');
         Route::post('{id}/approve',                      [PurchaseOrderController::class, 'approve'])            ->name('approve')->middleware('check.permission:purchase_orders.edit');
         Route::post('{id}/reject',                       [PurchaseOrderController::class, 'reject'])             ->name('reject') ->middleware('check.permission:purchase_orders.edit');
+        Route::post('{id}/revert-approval',              [PurchaseOrderController::class, 'revertApproval'])     ->name('revert') ->middleware('check.permission:purchase_orders.edit');
         Route::get('{id}/print',                         [PurchaseOrderController::class, 'print'])              ->name('print')  ->middleware('check.permission:purchase_orders.print');
         Route::get('{id}',                               [PurchaseOrderController::class, 'show'])               ->name('show')   ->middleware('check.permission:purchase_orders.index');
 
@@ -376,6 +377,7 @@ Route::middleware(['auth'])->group(function () {
         Route::put('{id}',              [IssuanceController::class, 'update'])    ->name('update') ->middleware('check.permission:issuances.edit');
         Route::delete('{id}',           [IssuanceController::class, 'destroy'])   ->name('destroy')->middleware('check.permission:issuances.delete');
         Route::get('{id}/print',        [IssuanceController::class, 'print'])     ->name('print')  ->middleware('check.permission:issuances.print');
+        Route::post('{id}/gate-out',    [IssuanceController::class, 'gateOut'])   ->name('gate_out')->middleware('check.permission:stock_movements.gate');
     });
     // Old bookmarks
     Route::redirect('yarn-issues', 'issuances');

@@ -7,7 +7,7 @@
     @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
     <header class="card-header d-flex justify-content-between align-items-center">
       <h2 class="card-title">{{ $issuance->issue_no }} <small class="text-muted">{{ $issuance->type_label }}</small></h2>
-      <a href="{{ route('issuances.print', $issuance->id) }}" target="_blank" class="btn btn-sm btn-outline-success">Print</a>
+      <a href="{{ route('issuances.print', $issuance->id) }}" target="_blank" class="btn btn-sm btn-outline-success">{{ $issuance->needsGatePass() ? 'Print Gate Pass' : 'Print' }}</a>
     </header>
     <div class="card-body">
       <div class="row mb-3">
@@ -18,6 +18,26 @@
         <div class="col-md-3"><strong>{{ $issuance->isForCutting() ? 'Customer' : 'Issued To' }}:</strong> {{ $issuance->isForCutting() ? ($issuance->job->customer->name ?? '') : ($issuance->purchaseOrder->vendor->name ?? '') }}</div>
         <div class="col-md-3"><strong>By:</strong> {{ $issuance->creator->name ?? '' }}</div>
       </div>
+      @if($issuance->needsGatePass())
+      <div class="alert {{ $issuance->gate_out_at ? 'alert-success' : 'alert-warning' }} py-2">
+        <strong>Gate pass:</strong>
+        @if($issuance->gate_out_at)
+          left the gate {{ $issuance->gate_out_at->format('d-M-Y H:i') }} · checked by {{ $issuance->gateOutUser->name ?? '' }}{{ $issuance->gate_remarks ? ' · ' . $issuance->gate_remarks : '' }}
+        @else
+          waiting at the gate — the gatekeeper checks the yarn and lets it out (Gate Out).
+          @can('stock_movements.gate')
+          <form action="{{ route('issuances.gate_out', $issuance->id) }}" method="POST" class="row g-2 mt-1" onsubmit="return confirm('Let this yarn out through the gate?')">
+            @csrf
+            <div class="col-md-2"><input name="vehicle_no" class="form-control form-control-sm" placeholder="Vehicle no" value="{{ $issuance->vehicle_no }}"></div>
+            <div class="col-md-2"><input name="driver_name" class="form-control form-control-sm" placeholder="Driver" value="{{ $issuance->driver_name }}"></div>
+            <div class="col-md-2"><input name="driver_contact" class="form-control form-control-sm" placeholder="Driver contact" value="{{ $issuance->driver_contact }}"></div>
+            <div class="col-md-4"><input name="gate_remarks" class="form-control form-control-sm" placeholder="Gate remarks (optional)"></div>
+            <div class="col-md-2"><button class="btn btn-primary btn-sm w-100">Check &amp; Let Out</button></div>
+          </form>
+          @endcan
+        @endif
+      </div>
+      @endif
       <div class="row mb-3">
         <div class="col-md-3"><strong>From:</strong> {{ $issuance->sourceLocation->name ?? '—' }}</div>
         <div class="col-md-3"><strong>To:</strong> {{ $issuance->destinationLocation->name ?? ($issuance->isForCutting() ? 'Cutting department (issued for cutting)' : ($issuance->issue_type === 'yarn_weaving' ? 'Weaving mill (yarn in process)' : 'In process for ' . ($issuance->purchaseOrder->order_no ?? 'the PO'))) }}</div>

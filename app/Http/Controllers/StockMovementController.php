@@ -30,7 +30,11 @@ class StockMovementController extends Controller
         $today = StockMovement::where('status', '!=', StockMovement::APPROVED)->whereDate('dispatched_at', today())
             ->with('fromLocation', 'toLocation', 'dispatcher')->orderByDesc('dispatched_at')->get();
 
-        return view('stock_movements.gate', compact('waiting', 'today'));
+        // yarn issued to weavers leaves on its issuance (the gate pass); greige issued at the mill never passes the gate
+        $yarnWaiting = \App\Models\Issuance::awaitingGate()->with('purchaseOrder.vendor', 'sourceLocation', 'items.product')->orderBy('created_at')->get();
+        $yarnToday = \App\Models\Issuance::where('issue_type', 'yarn_weaving')->whereDate('gate_out_at', today())->with('purchaseOrder.vendor', 'sourceLocation', 'gateOutUser')->orderByDesc('gate_out_at')->get();
+
+        return view('stock_movements.gate', compact('waiting', 'today', 'yarnWaiting', 'yarnToday'));
     }
 
     public function create(Request $request)

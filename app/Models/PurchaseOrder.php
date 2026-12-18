@@ -211,6 +211,23 @@ class PurchaseOrder extends Model
 
     public function canBeApprovedBy(User $user): bool { return $user->hasRole('superadmin'); }
 
+    /** An approved PO can go back to Draft (for changes) until anything has happened against it. */
+    public function canBeRevertedBy(User $user): bool
+    {
+        return $this->canBeApprovedBy($user) && in_array($this->status, [self::STATUS_APPROVED, self::STATUS_ISSUED], true) && !$this->isReprocess();
+    }
+
+    /** Why an approved PO can't be reverted yet, or null when it can. */
+    public function revertBlocker(): ?string
+    {
+        if ($this->receivings()->exists()) return 'Goods have already been received against it (GRN).';
+        if ($this->challans()->where('status', '!=', Challan::REJECTED)->exists()) return 'A challan has already been logged against it — reject or finish that challan first.';
+        if ($this->issuances()->exists()) return 'Material has already been issued against it — reverse the issuance first.';
+        if (StockMovement::where('purchase_order_id', $this->id)->where('status', '!=', StockMovement::REJECTED)->exists()) return 'A gate pass is open against it — cancel that gate pass first.';
+        if ($this->amendments()->where('status', 'Pending')->exists()) return 'An amendment is pending — approve or reject it first.';
+        return null;
+    }
+
     public function isInchargeOrAdmin(User $user): bool
     {
         if ($user->hasRole('superadmin')) return true;

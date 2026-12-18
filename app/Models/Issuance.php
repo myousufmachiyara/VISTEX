@@ -44,16 +44,24 @@ class Issuance extends Model
         'source_location_id', 'destination_location_id',
         'issue_date', 'total_quantity', 'total_amount', 'remarks', 'attachments', 'created_by', 'updated_by',
         'vehicle_no', 'driver_name', 'driver_contact', 'no_of_bags', 'prepared_by_name', 'received_by_name',
+        'gate_out_at', 'gate_out_by', 'gate_remarks',
     ];
 
     protected $casts = [
         'issue_date'     => 'date',
+        'gate_out_at'    => 'datetime',
         'attachments'    => 'array',
         'total_quantity' => 'decimal:3',
         'total_amount'   => 'decimal:2',
     ];
 
     public function purchaseOrder()       { return $this->belongsTo(PurchaseOrder::class, 'purchase_order_id'); }
+    public function gateOutUser()         { return $this->belongsTo(User::class, 'gate_out_by'); }
+
+    /** Yarn to the weaver leaves our warehouse on a gate pass; greige issued at the mill doesn't move, so it has none. */
+    public function needsGatePass(): bool { return $this->issue_type === 'yarn_weaving'; }
+    public function awaitsGate(): bool { return $this->needsGatePass() && !$this->gate_out_at; }
+    public function scopeAwaitingGate($q) { return $q->where('issue_type', 'yarn_weaving')->whereNull('gate_out_at'); }
     public function job()                 { return $this->belongsTo(Job::class, 'job_id'); }
     public function vendor()              { return $this->belongsTo(Vendor::class, 'vendor_id'); }
     public function sourceLocation()      { return $this->belongsTo(Location::class, 'source_location_id'); }

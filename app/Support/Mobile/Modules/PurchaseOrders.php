@@ -58,6 +58,7 @@ class PurchaseOrders extends Module
             'Broker' => $o->broker ? $o->broker->name . ' · ' . Ui::money($o->broker_commission_amount) : null,
             'Created by' => $o->creator->name ?? null, 'Approved by' => $o->approver ? $o->approver->name . ' · ' . Ui::date($o->approved_at) : null,
             'Rejection reason' => $o->status === PurchaseOrder::STATUS_REJECTED ? $o->rejection_reason : null,
+            'Note' => $o->status === PurchaseOrder::STATUS_DRAFT ? $o->rejection_reason : null,
             'Remarks' => $o->remarks,
         ]);
 
@@ -132,6 +133,10 @@ class PurchaseOrders extends Module
         if ($o->status === PurchaseOrder::STATUS_PENDING && $o->canBeApprovedBy($u)) {
             $a[] = $this->act('Approve', 'purchase_orders.approve', ['id' => $id], ['confirm' => 'Approve ' . $o->order_no . '?', 'style' => 'primary']);
             $a[] = $this->act('Reject', 'purchase_orders.reject', ['id' => $id], ['style' => 'danger', 'prompt' => ['name' => 'reason', 'label' => 'Reason for rejection', 'required' => true]]);
+        }
+        if ($o->canBeRevertedBy($u) && !$o->revertBlocker()) {
+            $a[] = $this->act('Revert approval', 'purchase_orders.revert', ['id' => $id], ['style' => 'danger',
+                'prompt' => ['name' => 'reason', 'label' => 'Reason (PO goes back to Draft)', 'required' => true]]);
         }
         $a[] = ['label' => 'Print', 'print' => 'purchase_orders.print', 'params' => ['id' => $id]];
         if (in_array($o->status, [PurchaseOrder::STATUS_APPROVED, PurchaseOrder::STATUS_ISSUED, PurchaseOrder::STATUS_PARTIAL], true)) {

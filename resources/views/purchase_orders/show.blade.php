@@ -23,6 +23,9 @@
     <div class="card-body">
 
       {{-- ── Lifecycle banners ─────────────────────────────────────── --}}
+      @if($order->status === 'Draft' && $order->rejection_reason)
+      <div class="alert alert-warning py-2"><strong>Note:</strong> {{ $order->rejection_reason }}</div>
+      @endif
       @if($order->status === 'Draft')
       <div class="alert alert-secondary d-flex justify-content-between align-items-center">
         <span><strong>Draft.</strong> Only you can see this PO. Submit it when it is ready for approval.</span>
@@ -70,6 +73,32 @@
         </div></div>
       </div>
       @endif
+      @endif
+
+      {{-- approved by mistake / needs changes: back to Draft while nothing has happened against it --}}
+      @if($order->canBeRevertedBy($user) && (($revertBlock = $order->revertBlocker()) || true))
+      <div class="alert alert-success d-flex justify-content-between align-items-center py-2">
+        <span>Approved{{ $order->approver ? ' by ' . $order->approver->name : '' }}{{ $order->approved_at ? ' on ' . $order->approved_at->format('d-M-Y H:i') : '' }}.
+          @if($revertBlock)<small class="text-muted d-block">Can't revert approval: {{ $revertBlock }}</small>@endif</span>
+        @unless($revertBlock)
+        <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#revertModal">Revert Approval</button>
+        @endunless
+      </div>
+      @unless($revertBlock)
+      <div class="modal fade" id="revertModal" tabindex="-1">
+        <div class="modal-dialog"><div class="modal-content">
+          <form action="{{ route('purchase_orders.revert', $order->id) }}" method="POST">
+            @csrf
+            <div class="modal-header"><h5 class="modal-title">Revert approval of {{ $order->order_no }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+              <p class="small text-muted mb-2">The PO goes back to <strong>Draft</strong> so it can be changed and submitted again. Nothing has been received or issued against it.</p>
+              <textarea name="reason" class="form-control" rows="3" required placeholder="Reason — the creator will see this"></textarea>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger">Revert to Draft</button></div>
+          </form>
+        </div></div>
+      </div>
+      @endunless
       @endif
 
       @if($order->status === 'Rejected')

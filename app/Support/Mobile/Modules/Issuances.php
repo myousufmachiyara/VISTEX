@@ -44,6 +44,7 @@ class Issuances extends Module
             'Vendor' => $i->purchaseOrder->vendor->name ?? null, 'Customer' => $i->isForCutting() ? ($i->job->customer->name ?? null) : null,
             'From' => $i->sourceLocation->name ?? null, 'To' => $i->destinationLocation->name ?? null, 'Date' => Ui::date($i->issue_date),
             'Vehicle' => $i->vehicle_no, 'Driver' => trim(($i->driver_name ?? '') . ' ' . ($i->driver_contact ?? '')) ?: null, 'Bags' => $i->no_of_bags,
+            'Gate pass' => $i->needsGatePass() ? ($i->gate_out_at ? 'Left the gate ' . $i->gate_out_at->format('d-M-Y H:i') . ' · ' . ($i->gateOutUser->name ?? '') . ($i->gate_remarks ? ' · ' . $i->gate_remarks : '') : 'Waiting at the gate') : null,
             'Prepared by' => $i->prepared_by_name, 'Received by' => $i->received_by_name, 'Created by' => $i->creator->name ?? null, 'Remarks' => $i->remarks])];
         if ($i->isForCutting()) {
             $s[] = Ui::table('Fabric issued', ['Job line', 'Fabric', 'Lot', 'Grade', ['label' => 'Yards', 'align' => 'right'], ['label' => 'Meters', 'align' => 'right']],
@@ -61,7 +62,9 @@ class Issuances extends Module
     public function actions(array $data, int $id): array
     {
         $i = $data['issuance'];
-        $a = [['label' => 'Print', 'print' => 'issuances.print', 'params' => ['id' => $id]]];
+        $a = [];
+        if ($i->awaitsGate() && $this->can('stock_movements.gate')) $a[] = $this->formAct('Check & let out (gate)', 'gate_out', ['id' => $id], ['style' => 'primary']);
+        $a[] = ['label' => $i->needsGatePass() ? 'Print gate pass' : 'Print', 'print' => 'issuances.print', 'params' => ['id' => $id]];
         if (!$i->isForCutting() && !$i->isWarehouseToMill()) $a[] = $this->formAct('Edit', 'edit', ['id' => $id]);
         $a[] = $this->act('Reverse & delete', 'issuances.destroy', ['id' => $id], ['style' => 'danger', 'confirm' => 'Reverse and delete ' . $i->issue_no . '? Stock and ledger entries will be undone.']);
         return $a;
@@ -78,6 +81,11 @@ class Issuances extends Module
         return [
             'create' => $base(false) + ['title' => fn($src) => 'Issue ' . (Issuance::TYPES[$src['type']]['label'] ?? ''), 'route' => 'issuances.store', 'source' => 'issuances.create',
                 'source_query' => fn($ctx) => ['type' => $ctx['type'] ?? null, 'purchase_order_id' => $ctx['purchase_order_id'] ?? null], 'notes' => fn($src) => Issuance::TYPES[$src['type']]['help'] ?? null],
+            'gate_out' => ['title' => 'Gate out — yarn', 'route' => 'issuances.gate_out', 'params' => fn($ctx) => ['id' => $ctx['id'] ?? 0], 'perm' => 'stock_movements.gate',
+                'notes' => 'Check the yarn and bags against the issuance before letting it out.',
+                'fields' => fn() => [Ui::input('vehicle_no', 'Vehicle no'), Ui::input('driver_name', 'Driver name'), Ui::input('driver_contact', 'Driver contact', 'phone'), Ui::input('gate_remarks', 'Gate remarks', 'textarea')],
+                'values' => function ($src, $ctx) { $i = Issuance::find($ctx['id'] ?? 0); return ['vehicle_no' => $i->vehicle_no ?? '', 'driver_name' => $i->driver_name ?? '', 'driver_contact' => $i->driver_contact ?? '']; },
+                'confirm' => 'Let this yarn out through the gate?'],
             'edit' => $base(true) + ['title' => fn($src) => 'Edit ' . $src['issuance']->issue_no, 'route' => 'issuances.update', 'method' => 'PUT',
                 'params' => fn($ctx) => ['id' => $ctx['id'] ?? 0], 'source' => 'issuances.edit', 'source_params' => fn($ctx) => ['id' => $ctx['id'] ?? 0]],
         ];

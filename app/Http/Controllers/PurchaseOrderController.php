@@ -334,6 +334,17 @@ class PurchaseOrderController extends Controller
         } catch (\Exception $e) { return back()->with('error', $e->getMessage()); }
     }
 
+    public function revertApproval(Request $request, $id)
+    {
+        $order = PurchaseOrder::findOrFail($id);
+        if (!$order->canBeApprovedBy(auth()->user())) abort(403, 'Only a superadmin can revert an approved Purchase Order.');
+        $request->validate(['reason' => 'required|string|max:500']);
+        try {
+            $this->service->revertApproval($order, auth()->id(), $request->reason);
+            return back()->with('success', $order->order_no . ' approval reverted — it is back in Draft.');
+        } catch (\Exception $e) { return back()->with('error', $e->getMessage()); }
+    }
+
     public function reject(Request $request, $id)
     {
         $order = PurchaseOrder::findOrFail($id);
