@@ -54,7 +54,7 @@
         <div class="small mb-1"><a href="{{ route('stock_movements.show', $m->id) }}">{{ $m->movement_no }}</a> · {{ $m->fromLocation->name ?? '' }} → {{ $m->toLocation->name ?? '' }} · {{ $m->dispatched_at?->format('H:i') }} · {{ $m->vehicle_no ?? 'no vehicle #' }} · by {{ $m->dispatcher->name ?? '' }}</div>
       @endforeach
       @foreach($yarnToday as $i)
-        <div class="small mb-1"><a href="{{ route('issuances.show', $i->id) }}">{{ $i->issue_no }}</a> (yarn) · {{ $i->sourceLocation->name ?? '' }} → {{ $i->purchaseOrder->vendor->name ?? '' }} · {{ $i->gate_out_at?->format('H:i') }} · {{ $i->vehicle_no ?? 'no vehicle #' }} · by {{ $i->gateOutUser->name ?? '' }}</div>
+        <div class="small mb-1"><a href="{{ route('issuances.show', $i->id) }}">{{ $i->issue_no }}</a> (yarn) · {{ $i->sourceLocation->name ?? '' }} → {{ $i->purchaseOrder->vendor->name ?? '' }} · {{ $i->gate_out_at?->format('H:i') }} · {{ $i->vehicle_no ?? 'no vehicle #' }}{{ $i->gateOutUser ? ' · by ' . $i->gateOutUser->name : ' · issued before the gate check' }}</div>
       @endforeach
       @if($today->isEmpty() && $yarnToday->isEmpty())
         <p class="text-muted mb-0">Nothing has left today.</p>

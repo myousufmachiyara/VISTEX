@@ -28,8 +28,8 @@ class Gate extends Module
     {
         if (isset($x['i'])) { // yarn issuance: yarn leaving for the weaver
             $i = $x['i'];
-            return ['id' => $i->id, 'module' => 'issuances', 'title' => $i->issue_no . ' · Yarn', 'subtitle' => ($i->sourceLocation->name ?? '') . ' → ' . ($i->purchaseOrder->vendor->name ?? 'weaver'),
-                'meta' => $x['w'] ? 'Yarn issuance waiting at the gate · ' . ($i->purchaseOrder->order_no ?? '') : 'Left ' . $i->gate_out_at?->format('H:i') . ' · ' . ($i->gateOutUser->name ?? ''),
+            return ['id' => $i->id, 'module' => 'gate_yarn', 'title' => $i->issue_no . ' · Yarn', 'subtitle' => ($i->sourceLocation->name ?? '') . ' → ' . ($i->purchaseOrder->vendor->name ?? 'weaver'),
+                'meta' => $x['w'] ? 'Yarn issuance waiting at the gate · ' . ($i->purchaseOrder->order_no ?? '') : 'Left ' . $i->gate_out_at?->format('H:i') . ($i->gateOutUser ? ' · ' . $i->gateOutUser->name : ' · issued before the gate check'),
                 'status' => $x['w'] ? 'Waiting' : 'Left', 'date' => Ui::date($i->issue_date)];
         }
         $m = $x['m'];
