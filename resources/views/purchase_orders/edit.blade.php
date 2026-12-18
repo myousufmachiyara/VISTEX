@@ -1,6 +1,20 @@
 @extends('layouts.app')
 @section('title', 'Purchase Order | Edit')
 @section('content')
+{{-- long item names: the grid scrolls sideways instead of pushing fields off screen --}}
+<style>
+  .po-items-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .po-items-scroll #itemsTable { min-width: 1150px; margin-bottom: 0; }
+  .po-items-scroll #itemsTable th:first-child, .po-items-scroll #itemsTable td:first-child { min-width: 320px; max-width: 420px; }
+  .po-items-scroll #itemsTable td { vertical-align: middle; }
+  .po-items-scroll #itemsTable td:nth-child(2) { min-width: 140px; }
+  .po-items-scroll #itemsTable td:nth-child(3) { min-width: 170px; }
+  .po-items-scroll #itemsTable td:nth-child(4), .po-items-scroll #itemsTable td:nth-child(5), .po-items-scroll #itemsTable td:nth-child(7) { min-width: 105px; }
+  .po-items-scroll #itemsTable td:nth-child(6), .po-items-scroll #itemsTable td:nth-child(8) { min-width: 110px; white-space: nowrap; }
+  .po-items-scroll #itemsTable .select2-container { max-width: 100%; }
+  .po-items-scroll #itemsTable .select2-selection__rendered { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+
 <div class="row"><div class="col">
   <form action="{{ route('purchase_orders.update', $order->id) }}" method="POST" onkeydown="return event.key != 'Enter';" enctype="multipart/form-data">
     @csrf
@@ -155,7 +169,8 @@
         {{-- ═══ PURCHASE TYPE: item grid ═══ --}}
         @if($order->type === 'purchase')
         <div id="purchaseItemsSection">
-          <table class="table table-bordered" id="itemsTable">
+          <div class="po-items-scroll">
+            <table class="table table-bordered" id="itemsTable">
             <thead><tr>
               <th>Item</th>
               <th width="11%">Qty <small class="text-muted d-block">bags / packs</small></th>
@@ -208,6 +223,7 @@
               </tr>
             </tfoot>
           </table>
+          </div>
           <button type="button" class="btn btn-outline-primary" id="addRowBtn">Add Item</button>
         </div>
         @endif
