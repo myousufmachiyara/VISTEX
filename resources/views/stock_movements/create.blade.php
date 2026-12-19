@@ -90,9 +90,9 @@ $(function () {
     const t = $('#movement_type').val();
     const fromVendor = t === 'vendor_to_warehouse', toVendor = t === 'warehouse_to_vendor';
     const opts = (vendor, sel) => '<option value="">Select</option>' + locations.filter(l => !!l.vendor_id === vendor)
-      .map(l => `<option value="${l.id}" data-vendor="${l.vendor_id ?? ''}" ${String(sel) === String(l.id) ? 'selected' : ''}>${esc(l.vendor)}${l.name ? ' (' + esc(l.name) + ')' : ''}</option>`).join('');
-    $('#from_location').html(opts(fromVendor, old.from)); $('#to_location').html(opts(toVendor, old.to));
-    $('#poField').toggle(toVendor); if (!toVendor) $('#po_select').val('');
+      .map(l => `<option value="${l.id}" data-vendor="${l.vendor_id ?? ''}" ${String(sel) === String(l.id) ? 'selected' : ''}>${l.vendor ? esc(l.vendor) + (l.name ? ' (' + esc(l.name) + ')' : '') : esc(l.name)}</option>`).join('');
+    $('#from_location').html(opts(fromVendor, old.from)).trigger('change.select2'); $('#to_location').html(opts(toVendor, old.to)).trigger('change.select2');
+    $('#poField').toggle(toVendor); if (!toVendor) $('#po_select').val('').trigger('change.select2');
     $('#flowHint').text(hints[t]);
     $('#itemsBody tr').each(function () { loadLots($(this)); });
   }
@@ -112,6 +112,7 @@ $(function () {
       </tr>`);
     const tr = $('#itemsBody tr:last');
     tr.find('.product').select2({ width: '100%' });
+    tr.find('.lot').select2({ width: '100%' });
     renumber(); loadLots(tr);
   }
   const renumber = () => $('#itemsBody .no').each((i, td) => $(td).text(i + 1));
@@ -119,10 +120,10 @@ $(function () {
   function loadLots(tr) {
     const loc = $('#from_location').val(), product = tr.find('.product').val();
     const lot = tr.find('.lot'), keep = lot.val() || lot.data('sel') || '';
-    if (!loc || !product) { lot.html('<option value="">Any lot (oldest first)</option>'); tr.find('.avail').text('—'); return; }
+    if (!loc || !product) { lot.html('<option value="">Any lot (oldest first)</option>').trigger('change.select2'); tr.find('.avail').text('—'); return; }
     fetch(`{{ route('stock_movements.available_lots') }}?location_id=${loc}&product_id=${product}`).then(r => r.json()).then(d => {
       lot.html(`<option value="" data-qty="${d.total}">Any lot (oldest first)</option>` + d.lots.map(l =>
-        `<option value="${esc(l.lot_no)}" data-qty="${l.quantity}" ${l.lot_no === keep ? 'selected' : ''}>${esc(l.lot_no)} — ${l.quantity}</option>`).join(''));
+        `<option value="${esc(l.lot_no)}" data-qty="${l.quantity}" ${l.lot_no === keep ? 'selected' : ''}>${esc(l.lot_no)} — ${l.quantity}</option>`).join('')).trigger('change.select2');
       showAvail(tr);
     });
   }
@@ -137,13 +138,15 @@ $(function () {
   $('#po_select').on('change', function () {
     const v = $(this).find('option:selected').data('vendor');
     const loc = locations.find(l => String(l.vendor_id) === String(v));
-    if (loc) $('#to_location').val(loc.id);
+    if (loc) $('#to_location').val(loc.id).trigger('change.select2');
   });
   $(document).on('change', '.product', function () { loadLots($(this).closest('tr')); });
   $(document).on('change', '.lot', function () { showAvail($(this).closest('tr')); });
   $(document).on('click', '.del', function (e) { e.preventDefault(); if ($('#itemsBody tr').length > 1) { $(this).closest('tr').remove(); renumber(); } });
   $('#addRowBtn').on('click', () => addRow());
 
+  // searchable dropdowns, like the rest of the app
+  $('#from_location, #to_location, #po_select').select2({ width: '100%' });
   fillLocations();
   (old.items.length ? old.items : [{}]).forEach(addRow);
   if ($('#po_select').val()) $('#po_select').trigger('change');
