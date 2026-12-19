@@ -34,7 +34,7 @@ class LocationStockLedger extends Model
      * Which lots to take $qty from at a location, oldest first (unlotted stock last).
      * With $lotNo, takes only from that lot. Returns [['lot_no' => ?string, 'quantity' => float], ...].
      */
-    public static function allocate(int $locationId, int $productId, float $qty, ?string $lotNo = null, string $status = 'fresh', ?string $grade = null): array
+    public static function allocate(int $locationId, int $productId, float $qty, ?string $lotNo = null, string $status = 'fresh', ?string $grade = null, bool $allowShort = false): array
     {
         $buckets = self::where('location_id', $locationId)->where('product_id', $productId)->where('status', $status)
             ->when($lotNo !== null && $lotNo !== '', fn($q) => $q->where('lot_no', $lotNo))
@@ -49,6 +49,11 @@ class LocationStockLedger extends Model
             $take = round(min($left, (float) $b->qty), 3);
             $out[] = ['lot_no' => $b->lot_no, 'quantity' => $take];
             $left = round($left - $take, 3);
+        }
+        if ($left > 0.0005 && $allowShort) {
+            // more than the system shows: the rest comes out of the asked lot (or no lot), taking that bucket below zero
+            $out[] = ['lot_no' => ($lotNo !== null && $lotNo !== '') ? $lotNo : null, 'quantity' => $left];
+            $left = 0;
         }
         if ($left > 0.0005) {
             $have = round($qty - $left, 3);

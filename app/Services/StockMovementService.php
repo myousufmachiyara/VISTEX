@@ -43,7 +43,8 @@ class StockMovementService
                 $k = implode('|', [$i['product_id'], $i['source_lot_no'] ?? '', $this->sourceStatus($i), $this->sourceGrade($i) ?? '']);
                 $want[$k] = ($want[$k] ?? 0) + (float) $i['quantity'];
             }
-            foreach ($want as $k => $qty) {
+            // (temporarily switched off in config/stock.php — check_movement_availability)
+            foreach (config('stock.check_movement_availability', true) ? $want : [] as $k => $qty) {
                 [$productId, $lot, $status, $grade] = explode('|', $k);
                 $lot = $lot === '' ? null : $lot; $grade = $grade === '' ? null : $grade;
                 $free = LocationStockLedger::balance($from->id, (int) $productId, $status, $lot, $grade) - $this->held($from->id, (int) $productId, $lot, null, $status, $grade);
@@ -157,7 +158,8 @@ class StockMovementService
                 $avg = $item->product->weightedAverageCost($movement->from_location_id);
                 $total = 0;
                 $status = $item->source_status ?: 'fresh'; $grade = $item->source_grade;
-                foreach (LocationStockLedger::allocate($movement->from_location_id, $item->product_id, (float) $item->quantity, $item->source_lot_no, $status, $grade) as $part) {
+                $allowShort = !config('stock.check_movement_availability', true); // stock check temporarily off: let the source go negative
+                foreach (LocationStockLedger::allocate($movement->from_location_id, $item->product_id, (float) $item->quantity, $item->source_lot_no, $status, $grade, $allowShort) as $part) {
                     // Each lot carries its own cost (a lot is one PO's price); unlotted stock uses the location average
                     $rate = LocationStockLedger::lotRate($movement->from_location_id, $item->product_id, $part['lot_no'], $avg, $status, $grade);
                     $amount = round($part['quantity'] * $rate, 2);
