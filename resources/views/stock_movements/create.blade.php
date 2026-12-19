@@ -1,16 +1,19 @@
 @extends('layouts.app')
-@section('title', 'New Stock Movement')
+@section('title', isset($movement) ? 'Edit ' . $movement->movement_no : 'New Stock Movement')
 @section('content')
 @php
   $locJs = $locations->map(fn($l) => ['id' => $l->id, 'name' => $l->name, 'vendor_id' => $l->vendor_id, 'vendor' => optional($l->vendor)->name])->values();
   $prodJs = $products->map(fn($p) => ['id' => $p->id, 'label' => $p->name . ($p->category ? ' — ' . $p->category->name : '')])->values();
-  $oldJs = ['from' => old('from_location_id'), 'to' => old('to_location_id'), 'items' => array_values(old('items', []))];
+  $mv = $movement ?? null; // editing a Pending movement: start from its saved values
+  $oldJs = ['from' => old('from_location_id', $mv?->from_location_id), 'to' => old('to_location_id', $mv?->to_location_id),
+    'items' => array_values(old('items', $mv ? $mv->items->map(fn($i) => ['product_id' => $i->product_id, 'source_lot_no' => $i->source_lot_no, 'quantity' => (float) $i->quantity])->all() : []))];
 @endphp
 <div class="row"><div class="col">
-  <form action="{{ route('stock_movements.store') }}" method="POST" enctype="multipart/form-data" onkeydown="return event.key != 'Enter' || event.target.tagName == 'TEXTAREA';">
+  <form action="{{ $mv ? route('stock_movements.update', $mv->id) : route('stock_movements.store') }}" method="POST" enctype="multipart/form-data" onkeydown="return event.key != 'Enter' || event.target.tagName == 'TEXTAREA';">
     @csrf
+    @if($mv) @method('PUT') @endif
     <section class="card">
-      <header class="card-header"><h2 class="card-title">New Stock Movement / Gate Pass Request</h2></header>
+      <header class="card-header"><h2 class="card-title">{{ $mv ? 'Edit ' . $mv->movement_no : 'New Stock Movement / Gate Pass Request' }}</h2></header>
       <div class="card-body">
         @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
         @if($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
@@ -20,7 +23,7 @@
             <label>Movement Type <span class="text-danger">*</span></label>
             <select name="movement_type" id="movement_type" class="form-control" required>
               @foreach(\App\Models\StockMovement::TYPES as $k => $label)
-                <option value="{{ $k }}" @selected(old('movement_type', $preselectPo ? 'warehouse_to_vendor' : 'warehouse_to_warehouse') === $k)>{{ $label }}</option>
+                <option value="{{ $k }}" @selected(old('movement_type', $mv?->movement_type ?? ($preselectPo ? 'warehouse_to_vendor' : 'warehouse_to_warehouse')) === $k)>{{ $label }}</option>
               @endforeach
             </select>
           </div>
@@ -34,7 +37,7 @@
           </div>
           <div class="col-md-3 mb-3">
             <label>Date <span class="text-danger">*</span></label>
-            <input type="date" name="movement_date" class="form-control" value="{{ old('movement_date', date('Y-m-d')) }}" required>
+            <input type="date" name="movement_date" class="form-control" value="{{ old('movement_date', $mv ? $mv->movement_date->format('Y-m-d') : date('Y-m-d')) }}" required>
           </div>
           <div class="col-md-5 mb-3" id="poField">
             <label>For Processing PO <small class="text-muted">(optional)</small></label>
@@ -58,13 +61,13 @@
         <button type="button" class="btn btn-sm btn-outline-primary mb-3" id="addRowBtn"><i class="fa fa-plus"></i> Add Item</button>
 
         <div class="row">
-          <div class="col-md-6 mb-3"><label>Remarks</label><textarea name="remarks" class="form-control" rows="2">{{ old('remarks') }}</textarea></div>
+          <div class="col-md-6 mb-3"><label>Remarks</label><textarea name="remarks" class="form-control" rows="2">{{ old('remarks', $mv?->remarks) }}</textarea></div>
           <div class="col-md-6 mb-3"><label>Attachments</label><input type="file" name="attachments[]" class="form-control" multiple></div>
         </div>
       </div>
       <footer class="card-footer d-flex justify-content-between">
-        <a href="{{ route('stock_movements.index') }}" class="btn btn-outline-secondary">Cancel</a>
-        <button type="submit" class="btn btn-success">Send for Approval</button>
+        <a href="{{ $mv ? route('stock_movements.show', $mv->id) : route('stock_movements.index') }}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-success">{{ $mv ? 'Save & Send for Approval' : 'Send for Approval' }}</button>
       </footer>
     </section>
   </form>

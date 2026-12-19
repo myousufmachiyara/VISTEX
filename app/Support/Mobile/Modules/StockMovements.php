@@ -40,7 +40,8 @@ class StockMovements extends Module
             'From' => ($m->fromLocation->name ?? '') . ($m->fromLocation?->vendor ? ' (' . $m->fromLocation->vendor->name . ')' : ''), 'To' => $m->destination_name,
             'Date' => Ui::date($m->movement_date), 'Processing PO' => $m->purchaseOrder->order_no ?? null, 'Mill lot #' => $m->lot_no,
             'Vehicle' => $m->vehicle_no, 'Driver' => trim(($m->driver_name ?? '') . ' ' . ($m->driver_contact ?? '')) ?: null,
-            'Rejected' => $m->status === StockMovement::REJECTED ? $m->rejection_reason : null, 'Remarks' => $m->remarks,
+            'Rejected' => $m->status === StockMovement::REJECTED ? $m->rejection_reason : null,
+            'Note' => $m->status === StockMovement::PENDING ? $m->rejection_reason : null, 'Remarks' => $m->remarks,
             'Gate remarks' => $m->gate_remarks, 'Receiving remarks' => $m->receive_remarks])];
         $rows = [];
         foreach ($m->items as $n => $it) {
@@ -63,12 +64,15 @@ class StockMovements extends Module
         $m = $data['movement'];
         $u = auth()->user();
         $a = [];
+        if ($m->canBeEditedBy($u)) $a[] = $this->formAct('Edit', 'edit', ['id' => $id]);
         if ($m->status === StockMovement::PENDING && $m->canBeApprovedBy($u)) {
             $a[] = $this->act('Approve', 'stock_movements.approve', ['id' => $id], ['style' => 'primary', 'confirm' => 'Approve ' . $m->movement_no . '?']);
             $a[] = $this->act('Reject', 'stock_movements.reject', ['id' => $id], ['style' => 'danger', 'prompt' => ['name' => 'reason', 'label' => 'Reason', 'required' => true]]);
         }
         if ($m->status === StockMovement::APPROVED) {
             if ($this->can('stock_movements.gate')) $a[] = $this->formAct('Gate out (verify & let out)', 'gate_out', ['id' => $id], ['style' => 'primary']);
+            if ($m->canBeRevertedBy($u)) $a[] = $this->act('Revert approval', 'stock_movements.revert', ['id' => $id], ['style' => 'danger',
+                'prompt' => ['name' => 'reason', 'label' => 'What was wrong? (back to Pending to correct it)', 'required' => true]]);
             if ($m->canBeApprovedBy($u)) $a[] = $this->act('Cancel gate pass', 'stock_movements.reject', ['id' => $id], ['style' => 'danger', 'prompt' => ['name' => 'reason', 'label' => 'Reason', 'required' => true]]);
         }
         if ($m->status === StockMovement::DISPATCHED && $m->canBeReceivedBy($u)) $a[] = $this->formAct('Receive', 'receive', ['id' => $id], ['style' => 'primary']);
@@ -107,6 +111,44 @@ class StockMovements extends Module
                 },
                 'values' => fn($src, $ctx) => empty($ctx['_changed']) ? ['movement_type' => 'warehouse_to_warehouse', 'movement_date' => now()->toDateString(),
                     'purchase_order_id' => (string) ($src['preselectPo'] ?? '')] : [],
+                'transform' => function ($in) {
+                    foreach ($in['items'] ?? [] as $i => $l) if (($l['source_lot_no'] ?? '') === '') $in['items'][$i]['source_lot_no'] = null;
+                    if (($in['purchase_order_id'] ?? '') === '') $in['purchase_order_id'] = null;
+                    return $in;
+                },
+            ],
+            'edit' => [
+                'title' => fn($src) => 'Edit ' . $src['movement']->movement_no, 'route' => 'stock_movements.update', 'method' => 'PUT',
+                'params' => fn($ctx) => ['id' => $ctx['id'] ?? 0], 'source' => 'stock_movements.edit', 'source_params' => fn($ctx) => ['id' => $ctx['id'] ?? 0], 'perm' => 'stock_movements.create',
+                'source_query' => fn($ctx) => ['purchase_order_id' => $ctx['purchase_order_id'] ?? null],
+                'fields' => function ($src, $ctx) {
+                    $type = $ctx['movement_type'] ?? ($src['movement']->movement_type ?? 'warehouse_to_warehouse');
+                    $locs = collect($src['locations'] ?? []);
+                    $own = $locs->whereNull('vendor_id'); $ven = $locs->whereNotNull('vendor_id');
+                    [$from, $to] = match ($type) { 'warehouse_to_vendor' => [$own, $ven], 'vendor_to_warehouse' => [$ven, $own], default => [$own, $own] };
+                    $lab = fn($l) => $l->name . ($l->vendor ? ' (' . $l->vendor->name . ')' : '');
+                    $f = [Ui::req(Ui::select('movement_type', 'Type', Ui::pairs(StockMovement::TYPES), ['reload' => true])),
+                        Ui::req(Ui::select('from_location_id', 'From', Ui::options($from, 'id', $lab))),
+                        Ui::req(Ui::select('to_location_id', 'To', Ui::options($to, 'id', $lab))),
+                        Ui::req(Ui::input('movement_date', 'Date', 'date'))];
+                    if ($type === 'warehouse_to_vendor') {
+                        $f[] = Ui::select('purchase_order_id', 'Processing PO (greige to the mill)', Ui::options($src['processingPos'] ?? [], 'id', fn($o) => $o->order_no . ' · ' . ($o->vendor->name ?? '')));
+                    }
+                    $f[] = ['type' => 'lines', 'name' => 'items', 'label' => 'Items', 'min' => 1, 'fields' => [
+                        Ui::req(Ui::select('product_id', 'Product', Ui::options($src['products'] ?? [], 'id', fn($p) => $p->name . ' · ' . ($p->category->name ?? '')))),
+                        Ui::input('source_lot_no', 'Lot #', 'text', ['help' => 'Blank = any lot, oldest first']),
+                        Ui::req(Ui::input('quantity', 'Quantity', 'number'))]];
+                    $f[] = Ui::input('remarks', 'Remarks', 'textarea');
+                    $f[] = Ui::input('attachments', 'Attachments', 'file', ['multiple' => true]);
+                    return $f;
+                },
+                'values' => function ($src, $ctx) {
+                    $m = $src['movement'];
+                    if (!empty($ctx['_changed'])) return [];
+                    return ['movement_type' => $m->movement_type, 'from_location_id' => (string) $m->from_location_id, 'to_location_id' => (string) $m->to_location_id,
+                        'movement_date' => Ui::ymd($m->movement_date), 'purchase_order_id' => (string) ($m->purchase_order_id ?? ''), 'remarks' => $m->remarks,
+                        'items' => $m->items->map(fn($i) => ['product_id' => (string) $i->product_id, 'source_lot_no' => $i->source_lot_no ?? '', 'quantity' => (float) $i->quantity])->all()];
+                },
                 'transform' => function ($in) {
                     foreach ($in['items'] ?? [] as $i => $l) if (($l['source_lot_no'] ?? '') === '') $in['items'][$i]['source_lot_no'] = null;
                     if (($in['purchase_order_id'] ?? '') === '') $in['purchase_order_id'] = null;

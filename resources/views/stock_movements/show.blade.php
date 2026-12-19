@@ -22,6 +22,10 @@
     </header>
     <div class="card-body">
       @if($m->status === 'Rejected')<div class="alert alert-danger"><strong>Rejected:</strong> {{ $m->rejection_reason }}</div>@endif
+      @if($m->status === 'Pending' && $m->rejection_reason)<div class="alert alert-warning py-2"><strong>Note:</strong> {{ $m->rejection_reason }}</div>@endif
+      @if($m->canBeEditedBy($u))
+        <div class="mb-2"><a href="{{ route('stock_movements.edit', $m->id) }}" class="btn btn-sm btn-outline-primary"><i class="fa fa-edit"></i> Edit</a> <small class="text-muted">Correct items, quantities or locations before it is approved.</small></div>
+      @endif
 
       <div class="row mb-2">
         <div class="col-md-4 mb-2"><strong>Type:</strong> {{ $m->type_label }}</div>
@@ -92,8 +96,21 @@
             <button class="btn btn-primary" onclick="return confirm('Goods counted and correct? Confirm they are leaving now.')">Verified — Let Out</button>
           </form>
         @endcan
-        @if($m->canBeApprovedBy($u))
-          <p class="small"><a href="#" data-bs-toggle="modal" data-bs-target="#rejectModal" class="text-danger">Cancel this gate pass</a></p>
+        @if($m->canBeRevertedBy($u))
+          <p class="small">
+            <a href="#" data-bs-toggle="modal" data-bs-target="#revertModal" class="text-warning fw-bold">Revert approval (back to Pending, to correct it)</a>
+            · <a href="#" data-bs-toggle="modal" data-bs-target="#rejectModal" class="text-danger">Cancel this gate pass</a>
+          </p>
+          <div class="modal fade" id="revertModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+            <form action="{{ route('stock_movements.revert', $m->id) }}" method="POST">@csrf
+              <div class="modal-header"><h5 class="modal-title">Revert approval of {{ $m->movement_no }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+              <div class="modal-body">
+                <p class="small text-muted mb-2">The gate pass is withdrawn and the movement goes back to <strong>Pending</strong>, so it can be edited and approved again. The goods have not left yet, so no stock changes.</p>
+                <textarea name="reason" class="form-control" rows="3" required placeholder="What was wrong?"></textarea>
+              </div>
+              <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-warning">Revert to Pending</button></div>
+            </form>
+          </div></div></div>
         @endif
       @endif
 

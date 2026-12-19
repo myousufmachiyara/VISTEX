@@ -48,6 +48,63 @@ class StockMovementController extends Controller
         ]);
     }
 
+    /** Correct a movement that is still waiting for approval (same form as New). */
+    public function edit($id)
+    {
+        $movement = StockMovement::with('items')->findOrFail($id);
+        abort_unless($movement->canBeEditedBy(auth()->user()), 403, 'Only a Pending movement can be edited, by whoever made it or the source in-charge.');
+        return view('stock_movements.create', [
+            'movement'       => $movement,
+            'locations'      => Location::active()->with('vendor')->orderBy('name')->get(),
+            'products'       => Product::active()->with('category')->orderBy('name')->get(['id', 'name', 'sku', 'category_id']),
+            'processingPos'  => PurchaseOrder::where('type', 'processing')->whereIn('status', ['Approved', 'Issued', 'PartiallyReceived'])
+                                   ->orWhere('id', $movement->purchase_order_id)->with('vendor')->orderByDesc('order_date')->get(),
+            'preselectPo'    => $movement->purchase_order_id,
+        ]);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $movement = StockMovement::findOrFail($id);
+        abort_unless($movement->canBeEditedBy(auth()->user()), 403, 'Only a Pending movement can be edited, by whoever made it or the source in-charge.');
+        $request->validate([
+            'movement_type'         => 'required|in:' . implode(',', array_keys(StockMovement::TYPES)),
+            'from_location_id'      => 'required|exists:locations,id',
+            'to_location_id'        => 'required|exists:locations,id|different:from_location_id',
+            'purchase_order_id'     => 'nullable|exists:purchase_orders,id',
+            'movement_date'         => 'required|date',
+            'remarks'               => 'nullable|string',
+            'attachments'           => 'nullable|array',
+            'attachments.*'         => 'file|max:5120',
+            'items'                 => 'required|array|min:1',
+            'items.*.product_id'    => 'nullable|exists:products,id',
+            'items.*.quantity'      => 'nullable|numeric|min:0',
+            'items.*.source_lot_no' => 'nullable|string|max:100',
+        ]);
+        try {
+            $attachments = [];
+            foreach ($request->file('attachments', []) as $file) $attachments[] = $file->store('stock_movement_attachments', 'public');
+            $movement = $this->service->update($movement, array_merge($request->all(), ['attachments' => $attachments]), $request->items, auth()->id());
+            return redirect()->route('stock_movements.show', $movement->id)->with('success', $movement->movement_no . ' updated — waiting for approval.');
+        } catch (\Exception $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+    }
+
+    /** Approved by mistake: back to Pending while the goods have not left the gate. */
+    public function revertApproval(Request $request, $id)
+    {
+        $movement = StockMovement::with('fromLocation')->findOrFail($id);
+        abort_unless($movement->canBeApprovedBy(auth()->user()), 403, 'Only the source location in-charge or a superadmin can revert this approval.');
+        $request->validate(['reason' => 'required|string|max:500']);
+        try {
+            $this->service->revertApproval($movement, auth()->id(), $request->reason);
+            return back()->with('success', $movement->movement_no . ' approval reverted — back to Pending. Edit it if needed, then approve again.');
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
     // AJAX: free stock of a product at a location, by lot
     public function availableLots(Request $request)
     {

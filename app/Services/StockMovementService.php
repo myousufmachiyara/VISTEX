@@ -37,23 +37,7 @@ class StockMovementService
                 $this->assertLocations($type, $from, $to);
             }
 
-            // Stock check: what's at the source minus what other open movements already hold
-            $want = [];
-            foreach ($items as $i) {
-                $k = implode('|', [$i['product_id'], $i['source_lot_no'] ?? '', $this->sourceStatus($i), $this->sourceGrade($i) ?? '']);
-                $want[$k] = ($want[$k] ?? 0) + (float) $i['quantity'];
-            }
-            // (temporarily switched off in config/stock.php — check_movement_availability)
-            foreach (config('stock.check_movement_availability', true) ? $want : [] as $k => $qty) {
-                [$productId, $lot, $status, $grade] = explode('|', $k);
-                $lot = $lot === '' ? null : $lot; $grade = $grade === '' ? null : $grade;
-                $free = LocationStockLedger::balance($from->id, (int) $productId, $status, $lot, $grade) - $this->held($from->id, (int) $productId, $lot, null, $status, $grade);
-                if ($qty > $free + 0.001) {
-                    $name = Product::find($productId)->name ?? 'item';
-                    $what = ($status === 'reprocess' ? ' on reprocess hold' : ($status === 'packed' ? ' packed' : '')) . ($grade ? " grade {$grade}" : '');
-                    throw new \Exception("Not enough {$name}{$what} at {$from->name}" . ($lot ? " (lot {$lot})" : '') . ' — free stock ' . round(max(0, $free), 3) . ", requested {$qty}.");
-                }
-            }
+            $this->checkStock($from, $items);
 
             $movement = StockMovement::create([
                 'movement_no'       => $this->numberService->next('stock_movement', 'stock_movements', 'movement_no', 'SM'),
@@ -92,6 +76,85 @@ class StockMovementService
                 "{$movement->movement_no}: {$from->name} → {$movement->destination_name} needs your approval.", $movement->id);
 
             return $movement->load('items.product', 'fromLocation', 'toLocation', 'customer');
+        });
+    }
+
+    /** Stock check: what's at the source minus what other open movements already hold (switch: config/stock.php). */
+    private function checkStock(Location $from, array $items, ?int $exceptId = null): void
+    {
+        // Stock check: what's at the source minus what other open movements already hold
+        $want = [];
+        foreach ($items as $i) {
+            $k = implode('|', [$i['product_id'], $i['source_lot_no'] ?? '', $this->sourceStatus($i), $this->sourceGrade($i) ?? '']);
+            $want[$k] = ($want[$k] ?? 0) + (float) $i['quantity'];
+        }
+        // (temporarily switched off in config/stock.php — check_movement_availability)
+        foreach (config('stock.check_movement_availability', true) ? $want : [] as $k => $qty) {
+            [$productId, $lot, $status, $grade] = explode('|', $k);
+            $lot = $lot === '' ? null : $lot; $grade = $grade === '' ? null : $grade;
+            $free = LocationStockLedger::balance($from->id, (int) $productId, $status, $lot, $grade) - $this->held($from->id, (int) $productId, $lot, $exceptId, $status, $grade);
+            if ($qty > $free + 0.001) {
+                $name = Product::find($productId)->name ?? 'item';
+                $what = ($status === 'reprocess' ? ' on reprocess hold' : ($status === 'packed' ? ' packed' : '')) . ($grade ? " grade {$grade}" : '');
+                throw new \Exception("Not enough {$name}{$what} at {$from->name}" . ($lot ? " (lot {$lot})" : '') . ' — free stock ' . round(max(0, $free), 3) . ", requested {$qty}.");
+            }
+        }
+    }
+
+    /** Correct a movement still waiting for approval: header and items are replaced. */
+    public function update(StockMovement $movement, array $data, array $items, int $userId): StockMovement
+    {
+        return DB::transaction(function () use ($movement, $data, $items, $userId) {
+            $movement = StockMovement::lockForUpdate()->findOrFail($movement->id);
+            if ($movement->status !== StockMovement::PENDING) throw new \Exception("Only a Pending movement can be edited — this one is {$movement->status_label}.");
+            if ($movement->isSale() || $movement->packing_list_id) throw new \Exception('Dispatches made from a packing list / sale cannot be edited here.');
+            $items = array_values(array_filter($items, fn($i) => (float) ($i['quantity'] ?? 0) > 0 && !empty($i['product_id'])));
+            if (empty($items)) throw new \Exception('Enter at least one item to move.');
+
+            $type = $data['movement_type'];
+            $from = Location::findOrFail($data['from_location_id']);
+            $to = Location::findOrFail($data['to_location_id']);
+            $this->assertLocations($type, $from, $to);
+            $this->checkStock($from, $items, $movement->id);
+
+            $movement->update([
+                'movement_type' => $type, 'from_location_id' => $from->id, 'to_location_id' => $to->id,
+                'purchase_order_id' => $type === 'warehouse_to_vendor' ? ($data['purchase_order_id'] ?? null) : null,
+                'movement_date' => $data['movement_date'], 'remarks' => $data['remarks'] ?? null,
+                'attachments' => array_merge($movement->attachments ?? [], $data['attachments'] ?? []) ?: null,
+                'rejection_reason' => null, 'updated_by' => $userId,
+            ]);
+            $movement->items()->delete();
+            foreach ($items as $item) {
+                StockMovementItem::create([
+                    'stock_movement_id' => $movement->id, 'product_id' => $item['product_id'],
+                    'source_lot_no' => ($item['source_lot_no'] ?? '') !== '' ? $item['source_lot_no'] : null,
+                    'source_status' => $this->sourceStatus($item), 'source_grade' => $this->sourceGrade($item),
+                    'quantity' => round((float) $item['quantity'], 3), 'amount' => 0,
+                ]);
+            }
+            $this->notifyLocation($from, 'stock_movement_pending', 'Stock Movement to Approve',
+                "{$movement->movement_no} was corrected: {$from->name} → {$movement->fresh()->destination_name} needs your approval.", $movement->id);
+            return $movement->fresh('items.product');
+        });
+    }
+
+    /** Approved by mistake: back to Pending (gate pass withdrawn) — only while the goods have not left the gate. */
+    public function revertApproval(StockMovement $movement, int $userId, string $reason): StockMovement
+    {
+        return DB::transaction(function () use ($movement, $userId, $reason) {
+            $movement = StockMovement::lockForUpdate()->findOrFail($movement->id);
+            if ($movement->status !== StockMovement::APPROVED) {
+                throw new \Exception($movement->status === StockMovement::PENDING ? 'This movement is not approved yet.' : "Goods have already left — this movement is {$movement->status_label}.");
+            }
+            $by = \App\Models\User::find($userId)?->name;
+            $movement->update(['status' => StockMovement::PENDING, 'approved_by' => null, 'approved_at' => null, 'updated_by' => $userId,
+                'rejection_reason' => 'Approval reverted' . ($by ? ' by ' . $by : '') . ' on ' . now()->format('d-M-Y') . ': ' . $reason]);
+            if ($movement->created_by && (int) $movement->created_by !== $userId) {
+                $this->notifications->notifyUsers([$movement->created_by], 'stock_movement_reverted', 'Gate Pass Withdrawn',
+                    "{$movement->movement_no} is back to Pending: {$reason}", 'stock_movement', $movement->id);
+            }
+            return $movement->fresh();
         });
     }
 

@@ -100,6 +100,19 @@ class StockMovement extends Model
     public function isReprocess(): bool { return (bool) $this->purchaseOrder?->isReprocess(); }
 
     // Approval: source location's in-charge, or superadmin
+    /** A movement someone typed in (not a sale / packing-list dispatch) can be corrected while it waits for approval. */
+    public function canBeEditedBy(User $user): bool
+    {
+        return $this->status === self::PENDING && !$this->isSale() && !$this->packing_list_id
+            && ((int) $this->created_by === (int) $user->id || $this->canBeApprovedBy($user));
+    }
+
+    /** Approved by mistake: the approver can take it back to Pending until it has left through the gate. */
+    public function canBeRevertedBy(User $user): bool
+    {
+        return $this->status === self::APPROVED && $this->canBeApprovedBy($user);
+    }
+
     public function canBeApprovedBy(User $user): bool
     {
         if ($user->hasRole('superadmin')) return true;
