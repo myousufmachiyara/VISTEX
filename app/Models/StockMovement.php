@@ -21,6 +21,7 @@ class StockMovement extends Model
     public const DISPATCHED = 'Dispatched';
     public const RECEIVED   = 'Received';
     public const REJECTED   = 'Rejected';
+    public const CANCELLED  = 'Cancelled'; // left the gate, then cancelled before receiving: stock went back to the source
 
     public const STATUS_LABELS = [
         self::PENDING    => 'Pending Approval',
@@ -28,6 +29,7 @@ class StockMovement extends Model
         self::DISPATCHED => 'In Transit',
         self::RECEIVED   => 'Received',
         self::REJECTED   => 'Rejected',
+        self::CANCELLED  => 'Cancelled',
     ];
 
     protected $fillable = [
@@ -35,7 +37,7 @@ class StockMovement extends Model
         'movement_date', 'status', 'approved_by', 'approved_at', 'rejection_reason',
         'remarks', 'attachments', 'vehicle_no', 'driver_name', 'driver_contact', 'gate_images', 'gate_remarks',
         'dispatched_by', 'dispatched_at', 'received_by', 'received_at', 'receive_remarks',
-        'created_by', 'updated_by', 'sale_order_id', 'customer_id', 'cogs_amount', 'job_id', 'packing_list_id',
+        'created_by', 'updated_by', 'sale_order_id', 'customer_id', 'cogs_amount', 'job_id', 'packing_list_id', 'corrections',
     ];
 
     protected $casts = [
@@ -43,6 +45,7 @@ class StockMovement extends Model
         'approved_at'   => 'datetime',
         'dispatched_at' => 'datetime',
         'received_at'   => 'datetime',
+        'corrections'   => 'array',
         'attachments'   => 'array',
         'gate_images'   => 'array',
     ];
@@ -105,6 +108,12 @@ class StockMovement extends Model
     {
         return $this->status === self::PENDING && !$this->isSale() && !$this->packing_list_id
             && ((int) $this->created_by === (int) $user->id || $this->canBeApprovedBy($user));
+    }
+
+    /** On the road (left the gate, not received): the source in-charge / superadmin can correct or cancel it. */
+    public function canBeFixedInTransitBy(User $user): bool
+    {
+        return $this->status === self::DISPATCHED && !$this->isSale() && $this->canBeApprovedBy($user);
     }
 
     /** Approved by mistake: the approver can take it back to Pending until it has left through the gate. */

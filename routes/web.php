@@ -532,6 +532,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('{id}/reject',   [StockMovementController::class, 'reject'])        ->name('reject')  ->middleware('check.permission:stock_movements.index');
         Route::post('{id}/revert-approval', [StockMovementController::class, 'revertApproval'])->name('revert')->middleware('check.permission:stock_movements.index');
         Route::get('{id}/edit',      [StockMovementController::class, 'edit'])          ->name('edit')    ->middleware('check.permission:stock_movements.create');
+        Route::get('{id}/correct',   [StockMovementController::class, 'correctForm'])   ->name('correct_form')->middleware('check.permission:stock_movements.index');
+        Route::post('{id}/correct',  [StockMovementController::class, 'correctInTransit'])->name('correct') ->middleware('check.permission:stock_movements.index');
+        Route::post('{id}/cancel-transit', [StockMovementController::class, 'cancelInTransit'])->name('cancel_transit')->middleware('check.permission:stock_movements.index');
         Route::put('{id}',           [StockMovementController::class, 'update'])        ->name('update')  ->middleware('check.permission:stock_movements.create');
         Route::post('{id}/gate-out', [StockMovementController::class, 'gateOut'])       ->name('gate_out')->middleware('check.permission:stock_movements.gate');
         Route::post('{id}/receive',  [StockMovementController::class, 'receive'])       ->name('receive') ->middleware('check.permission:stock_movements.index');

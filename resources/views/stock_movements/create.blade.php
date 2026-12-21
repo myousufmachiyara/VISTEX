@@ -1,27 +1,35 @@
 @extends('layouts.app')
-@section('title', isset($movement) ? 'Edit ' . $movement->movement_no : 'New Stock Movement')
+@section('title', isset($movement) ? (!empty($correcting) ? 'Correct ' : 'Edit ') . $movement->movement_no : 'New Stock Movement')
 @section('content')
 @php
   $locJs = $locations->map(fn($l) => ['id' => $l->id, 'name' => $l->name, 'vendor_id' => $l->vendor_id, 'vendor' => optional($l->vendor)->name])->values();
   $prodJs = $products->map(fn($p) => ['id' => $p->id, 'label' => $p->name . ($p->category ? ' — ' . $p->category->name : '')])->values();
   $mv = $movement ?? null; // editing a Pending movement: start from its saved values
+  $fixing = $mv && !empty($correcting); // correcting one that is already in transit
   $oldJs = ['from' => old('from_location_id', $mv?->from_location_id), 'to' => old('to_location_id', $mv?->to_location_id),
     'items' => array_values(old('items', $mv ? $mv->items->map(fn($i) => ['product_id' => $i->product_id, 'source_lot_no' => $i->source_lot_no, 'quantity' => (float) $i->quantity])->all() : []))];
 @endphp
 <div class="row"><div class="col">
-  <form action="{{ $mv ? route('stock_movements.update', $mv->id) : route('stock_movements.store') }}" method="POST" enctype="multipart/form-data" onkeydown="return event.key != 'Enter' || event.target.tagName == 'TEXTAREA';">
+  <form action="{{ $fixing ? route('stock_movements.correct', $mv->id) : ($mv ? route('stock_movements.update', $mv->id) : route('stock_movements.store')) }}" method="POST" enctype="multipart/form-data" onkeydown="return event.key != 'Enter' || event.target.tagName == 'TEXTAREA';">
     @csrf
-    @if($mv) @method('PUT') @endif
+    @if($mv && !$fixing) @method('PUT') @endif
     <section class="card">
-      <header class="card-header"><h2 class="card-title">{{ $mv ? 'Edit ' . $mv->movement_no : 'New Stock Movement / Gate Pass Request' }}</h2></header>
+      <header class="card-header"><h2 class="card-title">{{ $fixing ? 'Correct ' . $mv->movement_no . ' (In Transit)' : ($mv ? 'Edit ' . $mv->movement_no : 'New Stock Movement / Gate Pass Request') }}</h2></header>
       <div class="card-body">
         @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
         @if($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
+        @if($fixing)
+          <div class="alert alert-warning py-2">This movement has already left the gate. Fix what was typed wrong — item, lot, quantity, From / To — and give the reason.
+            Its stock entries are taken off and posted again as corrected; it stays <strong>In Transit</strong> and does not go back to the gate.</div>
+          <div class="mb-3"><label>Reason for correction <span class="text-danger">*</span></label>
+            <input type="text" name="correction_reason" class="form-control" maxlength="500" required value="{{ old('correction_reason') }}" placeholder="e.g. wrong item selected, should be …"></div>
+        @endif
 
         <div class="row">
           <div class="col-md-4 mb-3">
             <label>Movement Type <span class="text-danger">*</span></label>
-            <select name="movement_type" id="movement_type" class="form-control" required>
+            @if($fixing)<input type="hidden" name="movement_type" value="{{ $mv->movement_type }}">@endif
+            <select @unless($fixing) name="movement_type" @endunless id="movement_type" class="form-control" required @disabled($fixing)>
               @foreach(\App\Models\StockMovement::TYPES as $k => $label)
                 <option value="{{ $k }}" @selected(old('movement_type', $mv?->movement_type ?? ($preselectPo ? 'warehouse_to_vendor' : 'warehouse_to_warehouse')) === $k)>{{ $label }}</option>
               @endforeach
@@ -67,7 +75,7 @@
       </div>
       <footer class="card-footer d-flex justify-content-between">
         <a href="{{ $mv ? route('stock_movements.show', $mv->id) : route('stock_movements.index') }}" class="btn btn-outline-secondary">Cancel</a>
-        <button type="submit" class="btn btn-success">{{ $mv ? 'Save & Send for Approval' : 'Send for Approval' }}</button>
+        <button type="submit" class="btn btn-success" @if($fixing) onclick="return confirm('Save the correction? Stock entries of this movement are re-posted as corrected.')" @endif>{{ $fixing ? 'Save Correction' : ($mv ? 'Save & Send for Approval' : 'Send for Approval') }}</button>
       </footer>
     </section>
   </form>

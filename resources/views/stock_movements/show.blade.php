@@ -22,6 +22,7 @@
     </header>
     <div class="card-body">
       @if($m->status === 'Rejected')<div class="alert alert-danger"><strong>Rejected:</strong> {{ $m->rejection_reason }}</div>@endif
+      @if($m->status === 'Cancelled')<div class="alert alert-secondary"><strong>{{ $m->rejection_reason }}</strong> — stock is back at {{ $m->fromLocation->name ?? 'the source' }}.</div>@endif
       @if($m->status === 'Pending' && $m->rejection_reason)<div class="alert alert-warning py-2"><strong>Note:</strong> {{ $m->rejection_reason }}</div>@endif
       @if($m->canBeEditedBy($u))
         <div class="mb-2"><a href="{{ route('stock_movements.edit', $m->id) }}" class="btn btn-sm btn-outline-primary"><i class="fa fa-edit"></i> Edit</a> <small class="text-muted">Correct items, quantities or locations before it is approved.</small></div>
@@ -112,6 +113,38 @@
             </form>
           </div></div></div>
         @endif
+      @endif
+
+      @if($m->canBeFixedInTransitBy($u))
+        <div class="border rounded p-2 mb-3 d-flex flex-wrap gap-2 align-items-center">
+          <span class="small text-muted me-auto">Typed something wrong? It's in transit — fix it here (before it is received).</span>
+          <a href="{{ route('stock_movements.correct_form', $m->id) }}" class="btn btn-sm btn-outline-primary">Correct In-Transit</a>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelTransitModal">Cancel In-Transit</button>
+        </div>
+        <div class="modal fade" id="cancelTransitModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+          <form action="{{ route('stock_movements.cancel_transit', $m->id) }}" method="POST">@csrf
+            <div class="modal-header"><h5 class="modal-title">Cancel {{ $m->movement_no }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+              <p class="small text-muted mb-2">Use this when the whole movement should never have happened. Its stock goes back to <strong>{{ $m->fromLocation->name ?? 'the source' }}</strong>, exactly as it left, and nothing is expected at the destination.</p>
+              <textarea name="reason" class="form-control" rows="3" required placeholder="Why is it cancelled?"></textarea>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button><button class="btn btn-danger">Cancel Movement</button></div>
+          </form>
+        </div></div></div>
+      @endif
+
+      @if(!empty($m->corrections))
+        <h6 class="mt-2">Correction history</h6>
+        <ul class="small mb-3">
+          @foreach($m->corrections as $c)
+            <li><strong>{{ ucfirst($c['action'] ?? '') }}</strong> {{ $c['at'] ?? '' }} by {{ $c['by'] ?? '' }} — {{ $c['reason'] ?? '' }}
+              @if(!empty($c['before']))<br><span class="text-muted">Before: {{ $c['before']['from'] ?? '' }} → {{ $c['before']['to'] ?? '' }} ·
+                {{ collect($c['before']['items'] ?? [])->map(fn($i) => $i['product'] . ($i['lot'] ? ' (' . $i['lot'] . ')' : '') . ' ' . rtrim(rtrim(number_format($i['qty'], 3), '0'), '.'))->implode(', ') }}</span>@endif
+              @if(!empty($c['after']))<br><span class="text-muted">After: {{ $c['after']['from'] ?? '' }} → {{ $c['after']['to'] ?? '' }} ·
+                {{ collect($c['after']['items'] ?? [])->map(fn($i) => $i['product'] . ($i['lot'] ? ' (' . $i['lot'] . ')' : '') . ' ' . rtrim(rtrim(number_format($i['qty'], 3), '0'), '.'))->implode(', ') }}</span>@endif
+            </li>
+          @endforeach
+        </ul>
       @endif
 
       @if($m->status === 'Dispatched' && $m->canBeReceivedBy($u))

@@ -37,6 +37,7 @@
     <div class="no">{{ $m->movement_no }}</div>
   </div>
   <h1>GATE PASS / OUTWARD CHALLAN</h1>
+  @if($lastFix = collect($m->corrections ?? [])->where('action', 'corrected')->last())<div style="text-align:center;font-weight:bold;color:#b00;margin:-4px 0 8px">CORRECTED {{ $lastFix['at'] ?? '' }} — {{ $lastFix['reason'] ?? '' }}</div>@endif
 
   <table class="kv">
     <tr><td class="k">From</td><td>{{ $m->fromLocation->name ?? '' }}{{ $m->fromLocation?->vendor ? ' (' . $m->fromLocation->vendor->name . ')' : '' }}</td>

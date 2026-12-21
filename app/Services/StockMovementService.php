@@ -217,21 +217,7 @@ class StockMovementService
                 throw new \Exception($movement->status === StockMovement::PENDING ? 'This gate pass has not been approved yet.' : "This movement is already {$movement->status_label}.");
             }
 
-            foreach ($movement->items as $item) {
-                $avg = $item->product->weightedAverageCost($movement->from_location_id);
-                $total = 0;
-                $status = $item->source_status ?: 'fresh'; $grade = $item->source_grade;
-                $allowShort = !config('stock.check_movement_availability', true); // stock check temporarily off: let the source go negative
-                foreach (LocationStockLedger::allocate($movement->from_location_id, $item->product_id, (float) $item->quantity, $item->source_lot_no, $status, $grade, $allowShort) as $part) {
-                    // Each lot carries its own cost (a lot is one PO's price); unlotted stock uses the location average
-                    $rate = LocationStockLedger::lotRate($movement->from_location_id, $item->product_id, $part['lot_no'], $avg, $status, $grade);
-                    $amount = round($part['quantity'] * $rate, 2);
-                    $total += $amount;
-                    $this->post($movement, $movement->from_location_id, $item->product_id, $status, $part['lot_no'], -$part['quantity'], -$amount, $grade);
-                    if (!$movement->isSale()) $this->post($movement, $movement->to_location_id, $item->product_id, 'in_transit', $part['lot_no'], $part['quantity'], $amount);
-                }
-                $item->update(['amount' => round($total, 2)]);
-            }
+            $this->postOut($movement);
 
             $clean = fn($v) => ($v = trim((string) $v)) === '' ? null : $v;
             $vehicle = $clean($gate['vehicle_no'] ?? null);
@@ -258,6 +244,112 @@ class StockMovementService
                 "{$movement->movement_no} left {$movement->fromLocation->name}. Receive it when it arrives.", $movement->id);
 
             return $movement->fresh('items.product');
+        });
+    }
+
+    /** Stock leaves the source (lot by lot, at each lot's cost) and is in transit at the destination. */
+    private function postOut(StockMovement $movement): void
+    {
+        foreach ($movement->items as $item) {
+            $avg = $item->product->weightedAverageCost($movement->from_location_id);
+            $total = 0;
+            $status = $item->source_status ?: 'fresh'; $grade = $item->source_grade;
+            $allowShort = !config('stock.check_movement_availability', true); // stock check temporarily off: let the source go negative
+            foreach (LocationStockLedger::allocate($movement->from_location_id, $item->product_id, (float) $item->quantity, $item->source_lot_no, $status, $grade, $allowShort) as $part) {
+                // Each lot carries its own cost (a lot is one PO's price); unlotted stock uses the location average
+                $rate = LocationStockLedger::lotRate($movement->from_location_id, $item->product_id, $part['lot_no'], $avg, $status, $grade);
+                $amount = round($part['quantity'] * $rate, 2);
+                $total += $amount;
+                $this->post($movement, $movement->from_location_id, $item->product_id, $status, $part['lot_no'], -$part['quantity'], -$amount, $grade);
+                if (!$movement->isSale()) $this->post($movement, $movement->to_location_id, $item->product_id, 'in_transit', $part['lot_no'], $part['quantity'], $amount);
+            }
+            $item->update(['amount' => round($total, 2)]);
+        }
+    }
+
+    /** What the movement looked like, for its correction history. */
+    private function snapshot(StockMovement $m): array
+    {
+        $m->loadMissing('items.product', 'fromLocation', 'toLocation');
+        return ['from' => $m->fromLocation->name ?? null, 'to' => $m->toLocation->name ?? null, 'date' => $m->movement_date?->format('Y-m-d'),
+            'items' => $m->items->map(fn($i) => ['product' => $i->product->name ?? ('#' . $i->product_id), 'lot' => $i->source_lot_no, 'qty' => (float) $i->quantity])->values()->all()];
+    }
+
+    private function logChange(StockMovement $m, array $entry): array
+    {
+        return array_merge($m->corrections ?? [], [$entry]);
+    }
+
+    /**
+     * Typing mistake on a movement that has left the gate but not been received: items (even a different item), lots,
+     * quantities, the From/To location, date and remarks are corrected. The stock entries of this movement are taken off
+     * and posted again as corrected — as if it had left correctly. Status stays In Transit; the gate is not involved again.
+     */
+    public function correctInTransit(StockMovement $movement, array $data, array $items, int $userId, string $reason): StockMovement
+    {
+        return DB::transaction(function () use ($movement, $data, $items, $userId, $reason) {
+            $movement = StockMovement::with('items.product', 'fromLocation', 'toLocation')->lockForUpdate()->findOrFail($movement->id);
+            if ($movement->status !== StockMovement::DISPATCHED) throw new \Exception("Only a movement that is In Transit can be corrected — this one is {$movement->status_label}.");
+            if ($movement->isSale()) throw new \Exception('A customer delivery cannot be corrected here.');
+            $items = array_values(array_filter($items, fn($i) => (float) ($i['quantity'] ?? 0) > 0 && !empty($i['product_id'])));
+            if (empty($items)) throw new \Exception('Enter at least one item.');
+
+            $from = Location::findOrFail($data['from_location_id']);
+            $to = Location::findOrFail($data['to_location_id']);
+            $this->assertLocations($movement->movement_type, $from, $to);
+            $before = $this->snapshot($movement);
+            $oldTo = $movement->toLocation;
+
+            // take this movement's stock entries off (nothing has been received, so these are only the gate-out entries)
+            LocationStockLedger::where('reference_type', 'StockMovement')->where('reference_id', $movement->id)->delete();
+            $this->checkStock($from, $items, $movement->id);
+
+            $movement->update([
+                'from_location_id' => $from->id, 'to_location_id' => $to->id, 'movement_date' => $data['movement_date'] ?? $movement->movement_date,
+                'purchase_order_id' => $movement->movement_type === 'warehouse_to_vendor' ? ($data['purchase_order_id'] ?? $movement->purchase_order_id) : $movement->purchase_order_id,
+                'remarks' => array_key_exists('remarks', $data) ? $data['remarks'] : $movement->remarks, 'updated_by' => $userId,
+            ]);
+            $movement->items()->delete();
+            foreach ($items as $item) {
+                StockMovementItem::create([
+                    'stock_movement_id' => $movement->id, 'product_id' => $item['product_id'],
+                    'source_lot_no' => ($item['source_lot_no'] ?? '') !== '' ? $item['source_lot_no'] : null,
+                    'source_status' => $this->sourceStatus($item), 'source_grade' => $this->sourceGrade($item),
+                    'quantity' => round((float) $item['quantity'], 3), 'amount' => 0,
+                ]);
+            }
+            $movement = $movement->fresh(['items.product', 'fromLocation', 'toLocation']);
+            $this->postOut($movement);
+
+            $movement->update(['corrections' => $this->logChange($movement, ['action' => 'corrected', 'at' => now()->format('Y-m-d H:i'), 'by' => \App\Models\User::find($userId)?->name,
+                'reason' => $reason, 'before' => $before, 'after' => $this->snapshot($movement->fresh(['items.product', 'fromLocation', 'toLocation']))])]);
+
+            $msg = "{$movement->movement_no} (in transit) was corrected: {$reason}";
+            $this->notifyLocation($movement->toLocation, 'stock_movement_corrected', 'Movement Corrected', $msg, $movement->id);
+            if ($oldTo && $oldTo->id !== $movement->to_location_id) {
+                $this->notifyLocation($oldTo, 'stock_movement_corrected', 'Movement Not Coming To You', "{$movement->movement_no} now goes to {$movement->toLocation->name}: {$reason}", $movement->id);
+            }
+            return $movement->fresh('items.product');
+        });
+    }
+
+    /** The whole movement should never have happened: its stock goes back to the source, exactly as it left. */
+    public function cancelInTransit(StockMovement $movement, int $userId, string $reason): StockMovement
+    {
+        return DB::transaction(function () use ($movement, $userId, $reason) {
+            $movement = StockMovement::with('items.product', 'fromLocation', 'toLocation')->lockForUpdate()->findOrFail($movement->id);
+            if ($movement->status !== StockMovement::DISPATCHED) throw new \Exception("Only a movement that is In Transit can be cancelled this way — this one is {$movement->status_label}.");
+            if ($movement->isSale()) throw new \Exception('A customer delivery cannot be cancelled here.');
+
+            LocationStockLedger::where('reference_type', 'StockMovement')->where('reference_id', $movement->id)->delete();
+            $movement->items()->update(['amount' => 0]);
+            $movement->update(['status' => StockMovement::CANCELLED, 'rejection_reason' => 'Cancelled in transit: ' . $reason, 'updated_by' => $userId,
+                'corrections' => $this->logChange($movement, ['action' => 'cancelled', 'at' => now()->format('Y-m-d H:i'), 'by' => \App\Models\User::find($userId)?->name,
+                    'reason' => $reason, 'before' => $this->snapshot($movement)])]);
+
+            $this->notifyLocation($movement->toLocation, 'stock_movement_cancelled', 'Movement Cancelled', "{$movement->movement_no} is cancelled — nothing is coming: {$reason}", $movement->id);
+            $this->notifyLocation($movement->fromLocation, 'stock_movement_cancelled', 'Movement Cancelled', "{$movement->movement_no} cancelled — its stock is back at {$movement->fromLocation->name}.", $movement->id);
+            return $movement->fresh();
         });
     }
 

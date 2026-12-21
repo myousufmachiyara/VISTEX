@@ -53,8 +53,59 @@ class StockMovementController extends Controller
     {
         $movement = StockMovement::with('items')->findOrFail($id);
         abort_unless($movement->canBeEditedBy(auth()->user()), 403, 'Only a Pending movement can be edited, by whoever made it or the source in-charge.');
+        return $this->movementForm($movement, false);
+    }
+
+    /** In transit (left the gate, not received): correct typing mistakes — same form, plus a reason. */
+    public function correctForm($id)
+    {
+        $movement = StockMovement::with('items')->findOrFail($id);
+        abort_unless($movement->canBeFixedInTransitBy(auth()->user()), 403, 'Only a movement In Transit can be corrected, by the source in-charge or a superadmin.');
+        return $this->movementForm($movement, true);
+    }
+
+    public function correctInTransit(Request $request, $id)
+    {
+        $movement = StockMovement::findOrFail($id);
+        abort_unless($movement->canBeFixedInTransitBy(auth()->user()), 403, 'Only a movement In Transit can be corrected, by the source in-charge or a superadmin.');
+        $request->validate([
+            'from_location_id'      => 'required|exists:locations,id',
+            'to_location_id'        => 'required|exists:locations,id|different:from_location_id',
+            'purchase_order_id'     => 'nullable|exists:purchase_orders,id',
+            'movement_date'         => 'required|date',
+            'remarks'               => 'nullable|string',
+            'correction_reason'     => 'required|string|max:500',
+            'items'                 => 'required|array|min:1',
+            'items.*.product_id'    => 'nullable|exists:products,id',
+            'items.*.quantity'      => 'nullable|numeric|min:0',
+            'items.*.source_lot_no' => 'nullable|string|max:100',
+        ]);
+        try {
+            $movement = $this->service->correctInTransit($movement, $request->all(), $request->items, auth()->id(), $request->correction_reason);
+            return redirect()->route('stock_movements.show', $movement->id)->with('success', $movement->movement_no . ' corrected — still in transit.');
+        } catch (\Exception $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+    }
+
+    public function cancelInTransit(Request $request, $id)
+    {
+        $movement = StockMovement::findOrFail($id);
+        abort_unless($movement->canBeFixedInTransitBy(auth()->user()), 403, 'Only a movement In Transit can be cancelled, by the source in-charge or a superadmin.');
+        $request->validate(['reason' => 'required|string|max:500']);
+        try {
+            $this->service->cancelInTransit($movement, auth()->id(), $request->reason);
+            return back()->with('success', $movement->movement_no . ' cancelled — its stock is back at the source.');
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    private function movementForm(StockMovement $movement, bool $correcting)
+    {
         return view('stock_movements.create', [
             'movement'       => $movement,
+            'correcting'     => $correcting,
             'locations'      => Location::active()->with('vendor')->orderBy('name')->get(),
             'products'       => Product::active()->with('category')->orderBy('name')->get(['id', 'name', 'sku', 'category_id']),
             'processingPos'  => PurchaseOrder::where('type', 'processing')->whereIn('status', ['Approved', 'Issued', 'PartiallyReceived'])
@@ -169,7 +220,7 @@ class StockMovementController extends Controller
     {
         $movement = StockMovement::with('fromLocation.vendor', 'toLocation.vendor', 'items.product.measurementUnit', 'purchaseOrder',
             'approver', 'creator', 'dispatcher')->findOrFail($id);
-        abort_if(in_array($movement->status, [StockMovement::PENDING, StockMovement::REJECTED], true), 403, 'A gate pass is issued once the movement is approved.');
+        abort_if(in_array($movement->status, [StockMovement::PENDING, StockMovement::REJECTED, StockMovement::CANCELLED], true), 403, 'A gate pass is issued once the movement is approved.');
         return view('stock_movements.gate_pass', compact('movement'));
     }
 
