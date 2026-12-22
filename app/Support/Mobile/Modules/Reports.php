@@ -16,6 +16,7 @@ class Reports extends Module
 
     public function visible(): bool
     {
-        return (bool) auth()->user()?->canAny(['reports.yarn', 'reports.greige', 'reports.packaging', 'reports.processing', 'reports.accounts']);
+        return (bool) auth()->user()?->canAny(['reports.yarn', 'reports.greige', 'reports.packaging', 'reports.processing', 'reports.accounts'])
+            || \App\Http\Controllers\ReportController::allowed('accounts');
     }
 }

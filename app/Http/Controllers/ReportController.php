@@ -17,10 +17,19 @@ class ReportController extends Controller
         'accounts'  => AccountsReports::class,
     ];
 
+    /** reports.{group}; accounting reports are also open to superadmins and to whoever keeps the accounts (Chart of Accounts / Vouchers). */
+    public static function allowed(string $group): bool
+    {
+        $u = auth()->user();
+        if (!$u) return false;
+        if ($u->can("reports.{$group}")) return true;
+        return $group === 'accounts' && ($u->hasRole('superadmin') || $u->can('coa.index') || $u->can('vouchers.index'));
+    }
+
     public function index()
     {
         $families = collect(self::FAMILIES)
-            ->filter(fn($c, $g) => auth()->user()->can("reports.{$g}"))
+            ->filter(fn($c, $g) => self::allowed($g))
             ->map(fn($c, $g) => ['title' => $c::title(), 'reports' => $c::catalog()]);
 
         abort_if($families->isEmpty(), 403, 'You do not have access to any reports.');
@@ -30,7 +39,7 @@ class ReportController extends Controller
     public function show(Request $request, string $group, string $key)
     {
         $class = self::FAMILIES[$group] ?? abort(404);
-        abort_unless(auth()->user()->can("reports.{$group}"), 403, 'You do not have access to these reports.');
+        abort_unless(self::allowed($group), 403, 'You do not have access to these reports.');
         $catalog = $class::catalog();
         $meta = $catalog[$key] ?? abort(404);
 
