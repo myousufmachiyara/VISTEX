@@ -12,6 +12,25 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class COAController extends Controller
 {
+    private const EXTRA_RULES = [
+        'opening_balance'  => 'nullable|numeric',
+        'opening_date'     => 'nullable|date',
+        'is_active'        => 'nullable|boolean',
+        'receivables'      => 'nullable|numeric',
+        'payables'         => 'nullable|numeric',
+        'credit_limit'     => 'nullable|numeric',
+        'contact_no'       => 'nullable|string|max:191',
+        'remarks'          => 'nullable|string',
+        'address'          => 'nullable|string',
+    ];
+
+    /** Next free code for a sub-head (used by the Add form to show the code before saving). */
+    public function nextCode(Request $request)
+    {
+        $request->validate(['shoa_id' => 'required|exists:sub_head_of_accounts,id']);
+        return response()->json(['code' => ChartOfAccounts::nextCode((int) $request->shoa_id)]);
+    }
+
     public function index()
     {
         $heads = HeadOfAccounts::with(['subHeads' => function ($q) {
@@ -37,35 +56,39 @@ class COAController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'account_code'     => 'required|string|max:20|unique:chart_of_accounts,account_code',
+            // blank = the next code of the sub-head is given automatically (the Add form has no code field)
+            'account_code'     => 'nullable|string|max:20|unique:chart_of_accounts,account_code',
             'shoa_id'          => 'required|exists:sub_head_of_accounts,id',
             'name'             => 'required|string|max:255',
             'account_type'     => 'required|string|max:50',
-            'opening_balance'  => 'nullable|numeric',
-            'opening_date'     => 'nullable|date',
-            'is_active'        => 'nullable|boolean',
-        ]);
+        ] + self::EXTRA_RULES);
 
         try {
             $account = ChartOfAccounts::create([
-                'account_code'    => $request->account_code,
+                'account_code'    => trim((string) $request->account_code) !== '' ? trim($request->account_code) : ChartOfAccounts::nextCode((int) $request->shoa_id),
                 'shoa_id'         => $request->shoa_id,
                 'name'            => $request->name,
                 'account_type'    => $request->account_type,
                 'opening_balance' => $request->opening_balance ?? 0,
                 'opening_date'    => $request->opening_date ?? now()->toDateString(),
                 'is_active'       => $request->boolean('is_active', true),
+                'receivables'     => $request->receivables ?? 0,
+                'payables'        => $request->payables ?? 0,
+                'credit_limit'    => $request->credit_limit ?? 0,
+                'contact_no'      => $request->contact_no,
+                'remarks'         => $request->remarks,
+                'address'         => $request->address,
                 'created_by'      => auth()->id(),
                 'updated_by'      => auth()->id(),
             ]);
 
             Log::info('[COA] Created', ['id' => $account->id, 'by' => auth()->id()]);
 
-            return redirect()->route('coa.index')->with('success', 'Account "' . $account->name . '" created successfully.');
+            return redirect()->route('coa.index')->with('success', 'Account "' . $account->name . '" (' . $account->account_code . ') created successfully.');
 
         } catch (\Exception $e) {
             Log::error('[COA] Store failed', ['message' => $e->getMessage()]);
-            return back()->withInput()->with('error', 'Something went wrong.');
+            return back()->withInput()->with('error', 'Could not create the account: ' . $e->getMessage());
         }
     }
 
@@ -81,24 +104,28 @@ class COAController extends Controller
     public function update(Request $request, $id)
     {
         $request->validate([
-            'account_code'     => 'required|string|max:20|unique:chart_of_accounts,account_code,' . $id,
+            // the Edit form has no code field: blank keeps the current code
+            'account_code'     => 'nullable|string|max:20|unique:chart_of_accounts,account_code,' . $id,
             'shoa_id'          => 'required|exists:sub_head_of_accounts,id',
             'name'             => 'required|string|max:255',
-            'account_type'     => 'required|string|max:50',
-            'opening_balance'  => 'nullable|numeric',
-            'opening_date'     => 'nullable|date',
-            'is_active'        => 'nullable|boolean',
-        ]);
+            'account_type'     => 'nullable|string|max:50',
+        ] + self::EXTRA_RULES);
 
         try {
             $account = ChartOfAccounts::findOrFail($id);
 
             $account->update([
-                'account_code'    => $request->account_code,
+                'account_code'    => trim((string) $request->account_code) !== '' ? trim($request->account_code) : $account->account_code,
                 'shoa_id'         => $request->shoa_id,
                 'name'            => $request->name,
-                'account_type'    => $request->account_type,
+                'account_type'    => $request->filled('account_type') ? $request->account_type : $account->account_type,
                 'opening_balance' => $request->opening_balance ?? $account->opening_balance,
+                'receivables'     => $request->receivables ?? $account->receivables,
+                'payables'        => $request->payables ?? $account->payables,
+                'credit_limit'    => $request->credit_limit ?? $account->credit_limit,
+                'contact_no'      => $request->has('contact_no') ? $request->contact_no : $account->contact_no,
+                'remarks'         => $request->has('remarks') ? $request->remarks : $account->remarks,
+                'address'         => $request->has('address') ? $request->address : $account->address,
                 'opening_date'    => $request->opening_date ?? $account->opening_date,
                 'is_active'       => $request->boolean('is_active', $account->is_active),
                 'updated_by'      => auth()->id(),
@@ -110,7 +137,7 @@ class COAController extends Controller
 
         } catch (\Exception $e) {
             Log::error('[COA] Update failed', ['id' => $id, 'message' => $e->getMessage()]);
-            return back()->withInput()->with('error', 'Something went wrong.');
+            return back()->withInput()->with('error', 'Could not update the account: ' . $e->getMessage());
         }
     }
 

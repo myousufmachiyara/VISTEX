@@ -57,6 +57,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('import',            [COAController::class, 'importForm'])             ->name('import.form')->middleware('check.permission:coa.create');
         Route::post('import',           [COAController::class, 'import'])                 ->name('import')->middleware('check.permission:coa.create');
         Route::get('import/template',   [COAController::class, 'downloadImportTemplate']) ->name('import.template')->middleware('check.permission:coa.create');
+        Route::get('next-code',         [COAController::class, 'nextCode'])               ->name('next_code')->middleware('check.permission:coa.create');
     });
 
     Route::prefix('shoa')->name('shoa.')->group(function () {

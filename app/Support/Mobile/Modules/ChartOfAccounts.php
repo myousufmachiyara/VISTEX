@@ -49,8 +49,8 @@ class ChartOfAccounts extends ResourceModule
     }
     protected function formFields(?object $a): array
     {
-        return [Ui::req(Ui::input('account_code', 'Account code')), Ui::req(Ui::input('name', 'Account name')),
-            Ui::req(Ui::select('account_type', 'Account type', Ui::pairs(self::TYPES))),
+        return [Ui::input('account_code', 'Account code', 'text', ['help' => $a ? 'Leave as is to keep it' : 'Leave blank — the next code of the sub head is given']), Ui::req(Ui::input('name', 'Account name')),
+            Ui::req(Ui::select('account_type', 'Account type', Ui::pairs(self::TYPES + \App\Models\ChartOfAccounts::withTrashed()->distinct()->pluck('account_type')->filter()->mapWithKeys(fn($t) => [$t => ucwords(str_replace('_', ' ', $t))])->all()))),
             Ui::req(Ui::select('shoa_id', 'Sub head', Ui::options(SubHeadOfAccounts::orderBy('name')->get()))),
             Ui::input('opening_balance', 'Opening balance', 'number'), Ui::input('opening_date', 'Opening date', 'date'), Ui::input('is_active', 'Active', 'checkbox')];
     }

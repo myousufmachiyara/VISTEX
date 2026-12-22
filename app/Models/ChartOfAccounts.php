@@ -32,6 +32,28 @@ class ChartOfAccounts extends Model
 
     public function scopeActive($q) { return $q->where('is_active', true); }
 
+    /**
+     * Next free account code for a sub-head, following the existing numbering (head digit + group + 3-digit serial,
+     * e.g. 102001, 102002 for Bank Accounts). A sub-head with no accounts yet starts the next free group of its head.
+     */
+    public static function nextCode(int $shoaId): string
+    {
+        $sub = SubHeadOfAccounts::findOrFail($shoaId);
+        $taken = fn(string $c) => static::withTrashed()->where('account_code', $c)->exists();
+        $numeric = fn($q) => $q->whereRaw("account_code REGEXP '^[0-9]{6}$'");
+
+        $last = $numeric(static::withTrashed()->where('shoa_id', $shoaId))->orderByDesc('account_code')->value('account_code');
+        if ($last) {
+            $code = (int) $last + 1;
+        } else {
+            $head = (int) $sub->hoa_id;
+            $top = $numeric(static::withTrashed()->where('account_code', 'like', $head . '%'))->orderByDesc('account_code')->value('account_code');
+            $code = $top ? ((intdiv((int) $top, 1000) + 1) * 1000 + 1) : ($head * 100000 + 1001);
+        }
+        while ($taken((string) $code)) $code++;
+        return (string) $code;
+    }
+
     // Running balance = opening + all posted voucher entries
     public function getBalanceAttribute(): float
     {
