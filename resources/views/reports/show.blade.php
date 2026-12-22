@@ -17,7 +17,7 @@
   $numeric = ['money', 'rate', 'rate4', 'weight', 'qty'];
   $totals = [];
   foreach ($result['rows'] as $row) foreach ($result['columns'] as $c) {
-      if ($c['total'] && is_numeric($row[$c['key']] ?? null)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + $row[$c['key']];
+      if (empty($row['_nototal']) && $c['total'] && is_numeric($row[$c['key']] ?? null)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + $row[$c['key']];
   }
   $period = match ($meta['filter']) {
       'range' => date('d-M-Y', strtotime($f['from'])) . ($f['from'] !== $f['to'] ? ' to ' . date('d-M-Y', strtotime($f['to'])) : ''),
@@ -74,7 +74,39 @@
             </select>
           </div>
         @endif
-        @if($group !== 'processing')
+        @if($group === 'accounts')
+          @php($inputs = $meta['inputs'] ?? [])
+          @if(in_array('account', $inputs) || in_array('cash_account', $inputs))
+            <div class="col-12 col-md-3"><label class="small">Account</label>
+              <select name="account_id" class="form-select form-select-sm select2-js"><option value="">{{ in_array('cash_account', $inputs) ? 'All cash & bank (summary)' : 'All accounts' }}</option>
+                @foreach($options['accounts'] as $a)
+                  @if(!in_array('cash_account', $inputs) || in_array($a->type, ['cash', 'bank']))
+                  <option value="{{ $a->id }}" @selected($f['account_id'] == $a->id)>{{ $a->name }}</option>
+                  @endif
+                @endforeach
+              </select>
+            </div>
+          @endif
+          @if(in_array('party', $inputs))
+            <div class="col-12 col-md-3"><label class="small">Customer / Vendor / Broker</label>
+              <select name="party" class="form-select form-select-sm select2-js"><option value="">Select…</option>
+                @foreach($options['parties']->groupBy('type') as $t => $list)
+                  <optgroup label="{{ $t }}s">@foreach($list as $p)<option value="{{ $p->id }}" @selected($f['party'] === $p->id)>{{ $p->name }}</option>@endforeach</optgroup>
+                @endforeach
+              </select>
+            </div>
+          @endif
+          @if(in_array('voucher_type', $inputs))
+            <div class="col-6 col-md-2"><label class="small">Voucher type</label>
+              <select name="voucher_type" class="form-select form-select-sm"><option value="">All</option>
+                @foreach(['receipt' => 'Receipt', 'payment' => 'Payment', 'journal' => 'Journal', 'contra' => 'Contra', 'system' => 'System'] as $k => $l)
+                  <option value="{{ $k }}" @selected($f['voucher_type'] === $k)>{{ $l }}</option>
+                @endforeach
+              </select>
+            </div>
+          @endif
+        @endif
+        @if(!in_array($group, ['processing', 'accounts']))
         <div class="col-6 col-md-2"><label class="small">Item</label>
           <select name="product_id" class="form-select form-select-sm select2-js"><option value="">All</option>
             @foreach($options['products'] as $p)<option value="{{ $p->id }}" @selected($f['product_id'] == $p->id)>{{ $p->name }}</option>@endforeach
@@ -124,19 +156,22 @@
             @foreach($result['columns'] as $c)<th class="{{ in_array($c['type'], $numeric) ? 'text-end' : '' }}">{{ $c['label'] }}</th>@endforeach
           </tr></thead>
           <tbody>
+            @php($rowNo = 0)
             @foreach($result['rows'] as $i => $row)
-            <tr>
-              <td>{{ $i + 1 }}</td>
+            @php($style = $row['_style'] ?? null)
+            <tr class="{{ ['head' => 'rpt-head', 'sub-head' => 'rpt-subhead', 'sub' => 'rpt-sub', 'total' => 'rpt-total', 'grand' => 'rpt-grand'][$style] ?? '' }}">
+              <td>{{ $style ? '' : ++$rowNo }}</td>
               @foreach($result['columns'] as $c)
                 @php($v = $row[$c['key']] ?? null)
+                @php($pad = is_string($v) ? strlen($v) - strlen(ltrim($v, ' ')) : 0)
                 @if($c['type'] === 'link')
-                  <td>@if(!empty($row[$c['key'] . '_link']))<a href="{{ $row[$c['key'] . '_link'] }}" target="_blank">{{ $v }}</a>@else{{ $v }}@endif</td>
+                  <td @if($pad) style="padding-left:{{ 4 + $pad * 6 }}px" @endif>@if(!empty($row[$c['key'] . '_link']))<a href="{{ $row[$c['key'] . '_link'] }}" @if($group !== 'accounts') target="_blank" @endif>{{ ltrim($v) }}</a>@else{{ ltrim((string) $v) }}@endif</td>
                 @elseif($c['type'] === 'badge')
                   <td><span class="badge bg-{{ $badge[$v] ?? 'secondary' }}">{{ $v }}</span></td>
                 @elseif($c['type'] === 'date')
                   <td data-order="{{ $v }}">{{ $fmt($v, 'date') }}</td>
                 @else
-                  <td class="{{ in_array($c['type'], $numeric) ? 'text-end' : '' }}" @if(in_array($c['type'], $numeric)) data-order="{{ $v ?? -1 }}" @endif>{{ $fmt($v, $c['type']) }}</td>
+                  <td class="{{ in_array($c['type'], $numeric) ? 'text-end' : '' }}{{ in_array($c['type'], $numeric) && is_numeric($v) && $v < 0 ? ' text-danger' : '' }}" @if(in_array($c['type'], $numeric)) data-order="{{ $v ?? -1 }}" @elseif($pad) style="padding-left:{{ 4 + $pad * 6 }}px" @endif>{{ in_array($c['type'], $numeric) ? $fmt($v, $c['type']) : ltrim((string) $fmt($v, $c['type'])) }}</td>
                 @endif
               @endforeach
             </tr>
@@ -161,6 +196,12 @@
 
 <style>
   .report-table td, .report-table th { white-space: nowrap; font-size: .85rem; }
+  .report-table tr.rpt-head td { background: #e9eef6 !important; font-weight: 700; }
+  .report-table tr.rpt-subhead td { font-weight: 600; font-style: italic; }
+  .report-table tr.rpt-sub td { font-weight: 600; border-top: 1px solid #999; }
+  .report-table tr.rpt-total td { font-weight: 700; background: #f3f3f3 !important; border-top: 2px solid #666; }
+  .report-table tr.rpt-grand td { font-weight: 800; background: #dfe8d8 !important; border-top: 2px solid #333; border-bottom: 3px double #333; }
+  @media print { .report-table a { color: inherit; text-decoration: none; } }
   @media print {
     .no-print, .sidebar-left, header.header, .page-header, .dataTables_filter, .dataTables_length, .dataTables_info, .dataTables_paginate { display: none !important; }
     .content-body, .inner-wrapper { padding: 0 !important; margin: 0 !important; }
@@ -172,7 +213,7 @@
 <script>
   $(function () {
     $('.select2-js').select2({ width: '100%' });
-    @if(count($result['rows']) > 0)
+    @if(count($result['rows']) > 0 && $group !== 'accounts') {{-- statements keep their own order --}}
     $('#reportTable').DataTable({ paging: {{ count($result['rows']) > 200 ? 'true' : 'false' }}, pageLength: 200, info: false, order: [], autoWidth: false });
     @endif
   });

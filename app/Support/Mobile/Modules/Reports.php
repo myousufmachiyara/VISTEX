@@ -4,7 +4,7 @@ namespace App\Support\Mobile\Modules;
 
 use App\Support\Mobile\Module;
 
-/** The Reports centre (yarn, greige, packaging, processing) — app screen reads /api/m/reports. */
+/** The Reports centre (yarn, greige, packaging, processing, accounts) — app screen reads /api/m/reports. */
 class Reports extends Module
 {
     public string $key = 'reports';
@@ -16,6 +16,6 @@ class Reports extends Module
 
     public function visible(): bool
     {
-        return (bool) auth()->user()?->canAny(['reports.yarn', 'reports.greige', 'reports.packaging', 'reports.processing']);
+        return (bool) auth()->user()?->canAny(['reports.yarn', 'reports.greige', 'reports.packaging', 'reports.processing', 'reports.accounts']);
     }
 }

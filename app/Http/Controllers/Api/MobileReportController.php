@@ -29,7 +29,7 @@ class MobileReportController extends Controller
     public function show(Request $request, string $group, string $key)
     {
         $res = WebBridge::call('reports.show', ['group' => $group, 'key' => $key], $request->only([
-            'from', 'to', 'asof', 'vendor_id', 'product_id', 'location_id', 'category_id', 'days', 'location_scope']));
+            'from', 'to', 'asof', 'vendor_id', 'product_id', 'location_id', 'category_id', 'days', 'location_scope', 'account_id', 'party', 'voucher_type']));
         abort_unless($res['view'], $res['status'] >= 400 ? $res['status'] : 404, $res['message'] ?: 'Report not available.');
         $d = $res['view']->getData();
         $result = $d['result']; $meta = $d['meta']; $f = $d['f']; $opt = $d['options'];
@@ -40,7 +40,7 @@ class MobileReportController extends Controller
             $cells = [];
             foreach ($cols as $c) {
                 $v = $row[$c['key']] ?? null;
-                if ($c['total'] && is_numeric($v)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + (float) $v;
+                if (empty($row['_nototal']) && $c['total'] && is_numeric($v)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + (float) $v;
                 $cells[] = $this->fmt($v, $c['type']);
             }
             $rows[] = $cells;
@@ -62,6 +62,11 @@ class MobileReportController extends Controller
         if (count($opt['categories'] ?? [])) $filters[] = Ui::select('category_id', 'Category', Ui::options($opt['categories']));
         $locs = collect($opt['locations'] ?? [])->concat($opt['mills'] ?? []);
         if ($locs->count()) $filters[] = Ui::select('location_id', 'Location', Ui::options($locs));
+        $inputs = $meta['inputs'] ?? [];
+        if (in_array('account', $inputs)) $filters[] = Ui::select('account_id', 'Account', Ui::options($opt['accounts'] ?? []));
+        if (in_array('cash_account', $inputs)) $filters[] = Ui::select('account_id', 'Cash / bank account', Ui::options(collect($opt['accounts'] ?? [])->whereIn('type', ['cash', 'bank'])));
+        if (in_array('party', $inputs)) $filters[] = Ui::select('party', 'Customer / vendor / broker', Ui::options($opt['parties'] ?? []));
+        if (in_array('voucher_type', $inputs)) $filters[] = Ui::select('voucher_type', 'Voucher type', Ui::pairs(['' => 'All', 'receipt' => 'Receipt', 'payment' => 'Payment', 'journal' => 'Journal', 'contra' => 'Contra', 'system' => 'System']));
         if (in_array('location_scope', array_keys($opt)) || $group === 'yarn') {
             $filters[] = Ui::select('location_scope', 'Where', Ui::pairs(['own' => 'Our warehouses', 'mills' => 'At mills', 'all' => 'All']));
         }

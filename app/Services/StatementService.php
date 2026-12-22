@@ -46,7 +46,7 @@ class StatementService
         ];
     }
 
-    private function documentNo(?string $type, $id): ?string
+    public function documentNo(?string $type, $id): ?string
     {
         if (!$type || !$id) return null;
         if ($type === 'CustomerReceiptAllocation') return DB::table('customer_receipt_allocations as a')->join('customer_receipts as r', 'r.id', '=', 'a.customer_receipt_id')->where('a.id', $id)->value('r.receipt_no');

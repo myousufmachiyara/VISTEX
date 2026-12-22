@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\{Location, Product, ProductCategory, Vendor};
-use App\Services\Reports\{GreigeReports, PackagingReports, ProcessingReports, YarnReports};
+use App\Services\Reports\{AccountsReports, GreigeReports, PackagingReports, ProcessingReports, YarnReports};
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -14,6 +14,7 @@ class ReportController extends Controller
         'greige'    => GreigeReports::class,
         'packaging' => PackagingReports::class,
         'processing' => ProcessingReports::class,
+        'accounts'  => AccountsReports::class,
     ];
 
     public function index()
@@ -38,6 +39,8 @@ class ReportController extends Controller
             'vendor_id' => 'nullable|integer', 'product_id' => 'nullable|integer', 'location_id' => 'nullable|integer',
             'category_id' => 'nullable|integer', 'days' => 'nullable|integer|min:1|max:3650',
             'location_scope' => 'nullable|in:own,mills,all',
+            'account_id' => 'nullable|integer', 'party' => ['nullable', 'regex:/^(customer|vendor|broker):\d+$/'],
+            'voucher_type' => 'nullable|in:journal,payment,receipt,contra,system',
         ]);
 
         $today = now()->toDateString();
@@ -51,7 +54,12 @@ class ReportController extends Controller
             'category_id'    => $request->integer('category_id') ?: null,
             'days'           => $request->integer('days') ?: 90,
             'location_scope' => $request->input('location_scope', 'own'),
+            'account_id'     => $request->integer('account_id') ?: null,
+            'party'          => $request->input('party') ?: null,
+            'voucher_type'   => $request->input('voucher_type') ?: null,
         ];
+        // accounting periods open on the 1st of the month rather than on today
+        if ($group === 'accounts' && !$request->filled('from')) $f['from'] = now()->startOfMonth()->toDateString();
         if ($f['from'] > $f['to']) [$f['from'], $f['to']] = [$f['to'], $f['from']];
 
         $result = (new $class)->run($key, $f);
@@ -66,6 +74,18 @@ class ReportController extends Controller
 
     private function filterOptions(string $group, array $f): array
     {
+        if ($group === 'accounts') {
+            $none = collect();
+            $accounts = \App\Models\ChartOfAccounts::orderBy('account_code')->get(['id', 'account_code', 'name', 'account_type']);
+            $parties = collect();
+            foreach (['customer' => 'Customer', 'vendor' => 'Vendor', 'broker' => 'Broker'] as $t => $l) {
+                $m = AccountsReports::partyModel($t);
+                foreach ($m::orderBy('name')->get(['id', 'name']) as $p) $parties->push((object) ['id' => "{$t}:{$p->id}", 'name' => "{$l} · {$p->name}", 'type' => $l]);
+            }
+            return ['vendors' => $none, 'products' => $none, 'locations' => $none, 'mills' => $none, 'categories' => $none,
+                'accounts' => $accounts->map(fn($a) => (object) ['id' => $a->id, 'name' => $a->account_code . ' — ' . $a->name, 'type' => $a->account_type]),
+                'parties' => $parties];
+        }
         // processing reports cover both the greige sent to mills and the processed fabric that comes back
         $catCode = match ($group) { 'yarn' => ['yarn'], 'greige' => ['greige'], 'processing' => ['processed', 'greige'], default => null };
         $catIds = $catCode
@@ -102,11 +122,12 @@ class ReportController extends Controller
             $totals = [];
             foreach ($result['rows'] as $row) {
                 $line = [];
+                $skip = !empty($row['_nototal']);
                 foreach ($result['columns'] as $c) {
                     $v = $row[$c['key']] ?? '';
                     if ($c['type'] === 'date' && $v) $v = date('d-M-Y', strtotime($v));
                     $line[] = $v;
-                    if ($c['total'] && is_numeric($row[$c['key']] ?? null)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + $row[$c['key']];
+                    if (!$skip && $c['total'] && is_numeric($row[$c['key']] ?? null)) $totals[$c['key']] = ($totals[$c['key']] ?? 0) + $row[$c['key']];
                 }
                 fputcsv($out, $line);
             }

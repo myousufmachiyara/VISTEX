@@ -155,12 +155,13 @@
         {{-- ═══════════════════════════════════════════════════════ --}}
         {{-- FINANCE — PDC + Vouchers                                   --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
-        @if(auth()->user()->canAny(['vouchers.index','pdcs.index','reports.processing']))
+        @if(auth()->user()->canAny(['vouchers.index','pdcs.index','reports.processing','reports.accounts']))
         <li class="nav-parent {{ request()->routeIs('vouchers.*','pdcs.*','statements.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-money-check-alt"></i><span>Finance</span></a>
           <ul class="nav nav-children">
             @can('pdcs.index')<li class="{{ request()->routeIs('pdcs.*')?'active':'' }}"><a class="nav-link" href="{{ route('pdcs.index') }}">PDC Cheques</a></li>@endcan
             @can('reports.processing')<li class="{{ request()->routeIs('statements.*')?'active':'' }}"><a class="nav-link" href="{{ route('statements.index') }}">Party Statements</a></li>@endcan
+            @can('reports.accounts')<li class="{{ request()->is('reports/accounts/*')?'active':'' }}"><a class="nav-link" href="{{ route('reports.index') }}#accounts">Accounting Reports</a></li>@endcan
             @can('vouchers.index')
               @foreach(['receipt'=>'Receipt Vouchers','payment'=>'Payment Vouchers','journal'=>'Journal Vouchers','contra'=>'Contra Vouchers','system'=>'System Vouchers'] as $t=>$l)
               <li class="{{ request()->is("vouchers/{$t}*")?'active':'' }}"><a class="nav-link" href="{{ route('vouchers.index',$t) }}">{{ $l }}</a></li>
@@ -173,7 +174,7 @@
         {{-- ═══════════════════════════════════════════════════════ --}}
         {{-- REPORTS — Yarn, Greige, Packaging Material                  --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
-        @if(auth()->user()->canAny(['reports.yarn','reports.greige','reports.packaging','reports.processing']))
+        @if(auth()->user()->canAny(['reports.yarn','reports.greige','reports.packaging','reports.processing','reports.accounts']))
         <li class="nav-parent {{ request()->routeIs('reports.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-chart-bar"></i><span>Reports</span></a>
           <ul class="nav nav-children">
@@ -182,6 +183,7 @@
             @can('reports.greige')<li class="{{ request()->is('reports/greige/*')?'active':'' }}"><a class="nav-link" href="{{ route('reports.index') }}#greige">Greige Fabric</a></li>@endcan
             @can('reports.packaging')<li class="{{ request()->is('reports/packaging/*')?'active':'' }}"><a class="nav-link" href="{{ route('reports.index') }}#packaging">Packaging Material</a></li>@endcan
             @can('reports.processing')<li class="{{ request()->is('reports/processing/*')?'active':'' }}"><a class="nav-link" href="{{ route('reports.index') }}#processing">Processing &amp; Costing</a></li>@endcan
+            @can('reports.accounts')<li class="{{ request()->is('reports/accounts/*')?'active':'' }}"><a class="nav-link" href="{{ route('reports.index') }}#accounts">Accounting</a></li>@endcan
           </ul>
         </li>
         @endif
