@@ -8,7 +8,7 @@ class VoucherEntry extends Model
 {
     protected $table = 'voucher_entries';
 
-    protected $fillable = ['voucher_id', 'account_id', 'debit', 'credit', 'party_type', 'party_id', 'narration'];
+    protected $fillable = ['voucher_id', 'account_id', 'debit', 'credit', 'party_type', 'party_id', 'narration', 'ref_no'];
 
     protected $casts = ['debit' => 'decimal:2', 'credit' => 'decimal:2'];
 

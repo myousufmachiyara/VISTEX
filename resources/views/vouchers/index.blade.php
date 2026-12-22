@@ -50,7 +50,7 @@
         <p><strong>Date:</strong> <span id="vm_date"></span></p>
         <p><strong>Narration:</strong> <span id="vm_narration"></span></p>
         <table class="table table-sm table-bordered">
-          <thead><tr><th>Account</th><th>Party</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>
+          <thead><tr><th>Account</th><th>Party</th><th>Ref No.</th><th>Remarks</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>
           <tbody id="vm_body"></tbody>
         </table>
       </div>
@@ -67,7 +67,7 @@ function showVoucher(type, id) {
     $('#vm_narration').text(data.narration ?? '');
     let html = '';
     data.entries.forEach(e => {
-      html += `<tr><td>${e.account_name}</td><td>${e.party_name ?? '—'}</td><td class="text-end">${e.debit > 0 ? e.debit.toFixed(2) : ''}</td><td class="text-end">${e.credit > 0 ? e.credit.toFixed(2) : ''}</td></tr>`;
+      html += `<tr><td>${e.account_name}</td><td>${e.party_name ?? '—'}</td><td>${$('<i>').text(e.ref_no ?? '').html()}</td><td>${$('<i>').text(e.remarks ?? '').html()}</td><td class="text-end">${e.debit > 0 ? e.debit.toFixed(2) : ''}</td><td class="text-end">${e.credit > 0 ? e.credit.toFixed(2) : ''}</td></tr>`;
     });
     $('#vm_body').html(html);
     $.magnificPopup.open({ items: { src: '#voucherModal' }, type: 'inline' });

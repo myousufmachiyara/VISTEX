@@ -56,6 +56,8 @@ class VoucherController extends Controller
             'lines.*.credit'        => 'nullable|numeric|min:0',
             'lines.*.party_type'    => 'nullable|in:customer,vendor',
             'lines.*.party_id'      => 'nullable|integer',
+            'lines.*.ref_no'        => 'nullable|string|max:100',
+            'lines.*.narration'     => 'nullable|string|max:500',
         ]);
 
         try {
@@ -64,7 +66,9 @@ class VoucherController extends Controller
                 'debit'      => $l['debit']  ?? 0,
                 'credit'     => $l['credit'] ?? 0,
                 'party_type' => $l['party_type'] ?? null,
-                'party_id'   => $l['party_id']   ?? null,
+                'party_id'   => !empty($l['party_type']) ? ($l['party_id'] ?? null) : null,
+                'ref_no'     => isset($l['ref_no']) ? trim($l['ref_no']) : null,
+                'narration'  => isset($l['narration']) ? trim($l['narration']) : null,
             ])->toArray();
 
             $voucher = $this->voucherService->post(
@@ -99,6 +103,8 @@ class VoucherController extends Controller
             'entries'    => $voucher->entries->map(fn($e) => [
                 'account_name' => $e->account->name ?? '—',
                 'party_name'   => $e->party->name ?? null,
+                'ref_no'       => $e->ref_no,
+                'remarks'      => $e->narration,
                 'debit'        => (float) $e->debit,
                 'credit'       => (float) $e->credit,
             ]),

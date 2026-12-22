@@ -58,6 +58,7 @@ class VoucherService
                     'party_type' => $line['party_type'] ?? null,
                     'party_id'   => $line['party_id'] ?? null,
                     'narration'  => $line['narration'] ?? null,
+                    'ref_no'     => ($line['ref_no'] ?? null) ?: null,
                 ]);
             }
 

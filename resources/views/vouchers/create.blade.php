@@ -22,8 +22,9 @@
           </div>
         </div>
 
-        <table class="table table-bordered" id="linesTable">
-          <thead><tr><th>Account</th><th>Party (optional)</th><th>Debit</th><th>Credit</th><th></th></tr></thead>
+        <div class="table-responsive">
+        <table class="table table-bordered" id="linesTable" style="min-width:1100px">
+          <thead><tr><th style="width:24%">Account</th><th style="width:20%">Party (optional)</th><th style="width:11%">Ref No.</th><th>Remarks</th><th style="width:11%">Debit</th><th style="width:11%">Credit</th><th></th></tr></thead>
           <tbody id="linesBody">
             @for($i = 0; $i < 2; $i++)
             <tr class="line-row">
@@ -43,6 +44,8 @@
                 </select>
                 <select name="lines[{{ $i }}][party_id]" class="form-control party-id-select mt-1" style="display:none"></select>
               </td>
+              <td><input type="text" name="lines[{{ $i }}][ref_no]" class="form-control" maxlength="100" placeholder="Cheque / bill no."></td>
+              <td><input type="text" name="lines[{{ $i }}][narration]" class="form-control" maxlength="500" placeholder="Remarks"></td>
               <td><input type="number" name="lines[{{ $i }}][debit]" class="form-control debit-input" step="any" min="0" value="0"></td>
               <td><input type="number" name="lines[{{ $i }}][credit]" class="form-control credit-input" step="any" min="0" value="0"></td>
               <td><button type="button" class="btn btn-sm btn-outline-danger remove-row">&times;</button></td>
@@ -51,13 +54,14 @@
           </tbody>
           <tfoot>
             <tr class="fw-bold">
-              <td colspan="2" class="text-end">Total:</td>
+              <td colspan="4" class="text-end">Total:</td>
               <td id="totalDebit">0.00</td>
               <td id="totalCredit">0.00</td>
               <td></td>
             </tr>
           </tfoot>
         </table>
+        </div>
         <button type="button" class="btn btn-outline-primary" id="addRowBtn">Add Line</button>
 
         <div class="alert alert-warning mt-3" id="balanceWarning" style="display:none">
@@ -95,6 +99,8 @@
           </select>
           <select name="lines[${idx}][party_id]" class="form-control party-id-select mt-1" style="display:none"></select>
         </td>
+        <td><input type="text" name="lines[${idx}][ref_no]" class="form-control" maxlength="100" placeholder="Cheque / bill no."></td>
+        <td><input type="text" name="lines[${idx}][narration]" class="form-control" maxlength="500" placeholder="Remarks"></td>
         <td><input type="number" name="lines[${idx}][debit]" class="form-control debit-input" step="any" min="0" value="0"></td>
         <td><input type="number" name="lines[${idx}][credit]" class="form-control credit-input" step="any" min="0" value="0"></td>
         <td><button type="button" class="btn btn-sm btn-outline-danger remove-row">&times;</button></td>
@@ -109,12 +115,16 @@
     const $partyId = row.find('.party-id-select');
     const type = $(this).val();
 
+    if ($partyId.hasClass('select2-hidden-accessible')) $partyId.select2('destroy');
     if (!type) { $partyId.hide().html(''); return; }
 
     const list = type === 'customer' ? customers : vendors;
-    let html = '<option value="">Select ' + (type === 'customer' ? 'Customer' : 'Vendor') + '</option>';
-    list.forEach(p => html += `<option value="${p.id}">${p.name}</option>`);
-    $partyId.html(html).show();
+    const label = type === 'customer' ? 'Customer' : 'Vendor';
+    const $opts = [$('<option value="">').text('Select ' + label)];
+    list.forEach(p => $opts.push($('<option>').val(p.id).text(p.name)));
+    $partyId.empty().append($opts).show()
+      .select2({ width: '100%', placeholder: 'Search ' + label.toLowerCase() + '…', allowClear: true });
+    $partyId.select2('open');
   });
 
   $(document).on('input', '.debit-input, .credit-input', recalcTotals);

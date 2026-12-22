@@ -43,9 +43,9 @@ class Vouchers extends Module
         $v = Voucher::with('entries.account', 'entries.party', 'creator')->findOrFail($id);
         $s = [Ui::fields(null, ['Type' => self::TYPES[$v->type] ?? $v->type, 'Date' => Ui::date($v->voucher_date), 'Narration' => $v->narration,
             'Posted by' => $v->reference_type ? $v->reference_type . ' #' . $v->reference_id : null])];
-        $s[] = Ui::table('Entries', ['Account', 'Party', ['label' => 'Debit', 'align' => 'right'], ['label' => 'Credit', 'align' => 'right']],
-            $v->entries->map(fn($e) => [$e->account->name ?? '—', $e->party->name ?? '', (float) $e->debit ? Ui::money($e->debit) : '', (float) $e->credit ? Ui::money($e->credit) : ''])->all(),
-            ['Total', '', Ui::money($v->entries->sum('debit')), Ui::money($v->entries->sum('credit'))]);
+        $s[] = Ui::table('Entries', ['Account', 'Party', 'Ref no.', 'Remarks', ['label' => 'Debit', 'align' => 'right'], ['label' => 'Credit', 'align' => 'right']],
+            $v->entries->map(fn($e) => [$e->account->name ?? '—', $e->party->name ?? '', $e->ref_no ?? '', $e->narration ?? '', (float) $e->debit ? Ui::money($e->debit) : '', (float) $e->credit ? Ui::money($e->credit) : ''])->all(),
+            ['Total', '', '', '', Ui::money($v->entries->sum('debit')), Ui::money($v->entries->sum('credit'))]);
         return ['title' => $v->voucher_no, 'subtitle' => self::TYPES[$v->type] ?? $v->type, 'sections' => $s];
     }
     public function actions(array $data, int $id): array
@@ -66,7 +66,8 @@ class Vouchers extends Module
                     Ui::input('debit', 'Debit', 'number'), Ui::input('credit', 'Credit', 'number'),
                     Ui::select('party_type', 'Party type', Ui::pairs(['' => '—', 'customer' => 'Customer', 'vendor' => 'Vendor'])),
                     Ui::select('party_id', 'Customer', Ui::options($src['customers'] ?? []), ['show_if' => ['field' => 'party_type', 'in' => ['customer']]]),
-                    Ui::select('vendor_party_id', 'Vendor', Ui::options($src['vendors'] ?? []), ['show_if' => ['field' => 'party_type', 'in' => ['vendor']]])]]],
+                    Ui::select('vendor_party_id', 'Vendor', Ui::options($src['vendors'] ?? []), ['show_if' => ['field' => 'party_type', 'in' => ['vendor']]]),
+                    Ui::input('ref_no', 'Ref no.', 'text', ['help' => 'Cheque / bill no.']), Ui::input('narration', 'Remarks')]]],
             'values' => fn() => ['voucher_date' => now()->toDateString(), 'lines' => [['debit' => '', 'credit' => ''], ['debit' => '', 'credit' => '']]],
             'preview' => function ($v) {
                 $dr = collect($v['lines'] ?? [])->sum(fn($l) => (float) ($l['debit'] ?? 0)); $cr = collect($v['lines'] ?? [])->sum(fn($l) => (float) ($l['credit'] ?? 0));
