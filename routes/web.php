@@ -561,6 +561,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('create',   [VoucherController::class, 'create'])  ->name('create') ->middleware('check.permission:vouchers.create');
         Route::post('/',       [VoucherController::class, 'store'])   ->name('store')  ->middleware('check.permission:vouchers.create');
         Route::get('{id}',     [VoucherController::class, 'show'])    ->name('show')   ->middleware('check.permission:vouchers.index');
+        Route::get('{id}/edit', [VoucherController::class, 'edit'])   ->name('edit')   ->middleware('check.permission:vouchers.edit');
+        Route::put('{id}',     [VoucherController::class, 'update'])  ->name('update') ->middleware('check.permission:vouchers.edit');
         Route::delete('{id}',  [VoucherController::class, 'destroy']) ->name('destroy')->middleware('check.permission:vouchers.delete');
     });
 

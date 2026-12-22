@@ -51,7 +51,11 @@ class Vouchers extends Module
     public function actions(array $data, int $id): array
     {
         $v = Voucher::find($id);
-        return $v && !$v->reference_type ? [$this->act('Delete', 'vouchers.destroy', ['type' => $v->type, 'id' => $id], ['style' => 'danger', 'confirm' => 'Delete ' . $v->voucher_no . '?'])] : [];
+        if (!$v || $v->reference_type) return [];
+        $a = [];
+        if (auth()->user()?->can('vouchers.edit')) $a[] = $this->formAct('Edit', 'edit', ['id' => $id, 'type' => $v->type]);
+        $a[] = $this->act('Delete', 'vouchers.destroy', ['type' => $v->type, 'id' => $id], ['style' => 'danger', 'confirm' => 'Delete ' . $v->voucher_no . '?']);
+        return $a;
     }
 
     public function forms(): array
@@ -69,6 +73,40 @@ class Vouchers extends Module
                     Ui::select('vendor_party_id', 'Vendor', Ui::options($src['vendors'] ?? []), ['show_if' => ['field' => 'party_type', 'in' => ['vendor']]]),
                     Ui::input('ref_no', 'Ref no.', 'text', ['help' => 'Cheque / bill no.']), Ui::input('narration', 'Remarks')]]],
             'values' => fn() => ['voucher_date' => now()->toDateString(), 'lines' => [['debit' => '', 'credit' => ''], ['debit' => '', 'credit' => '']]],
+            'preview' => function ($v) {
+                $dr = collect($v['lines'] ?? [])->sum(fn($l) => (float) ($l['debit'] ?? 0)); $cr = collect($v['lines'] ?? [])->sum(fn($l) => (float) ($l['credit'] ?? 0));
+                return ['title' => 'Balance check', 'sections' => [Ui::fields(null, ['Debit' => Ui::money($dr), 'Credit' => Ui::money($cr), 'Difference' => Ui::money($dr - $cr)])]];
+            },
+            'transform' => function ($in) {
+                foreach ($in['lines'] ?? [] as $i => $l) {
+                    $t = $l['party_type'] ?? '';
+                    $in['lines'][$i]['party_type'] = $t ?: null;
+                    $in['lines'][$i]['party_id'] = $t === 'vendor' ? ($l['vendor_party_id'] ?? null) : ($t === 'customer' ? ($l['party_id'] ?? null) : null);
+                    unset($in['lines'][$i]['vendor_party_id']);
+                    foreach (['debit', 'credit'] as $k) if (($l[$k] ?? '') === '') $in['lines'][$i][$k] = 0;
+                }
+                return $in;
+            },
+        ],
+        'edit' => [
+            'title' => fn($src, $ctx) => 'Edit ' . ($src['voucher']->voucher_no ?? 'voucher'), 'route' => 'vouchers.update', 'method' => 'PUT', 'perm' => 'vouchers.edit',
+            'params' => fn($ctx) => ['type' => $ctx['type'] ?? 'journal', 'id' => $ctx['id'] ?? 0], 'source' => 'vouchers.edit', 'source_params' => fn($ctx) => ['type' => $ctx['type'] ?? 'journal', 'id' => $ctx['id'] ?? 0],
+            'notes' => 'Debits must equal credits. A customer or vendor can be tagged on a line for their statement.',
+            'fields' => fn($src) => [Ui::req(Ui::input('voucher_date', 'Date', 'date')), Ui::input('narration', 'Narration', 'textarea'),
+                ['type' => 'lines', 'name' => 'lines', 'label' => 'Lines', 'min' => 2, 'fields' => [
+                    Ui::req(Ui::select('account_id', 'Account', Ui::options($src['accounts'] ?? [], 'id', fn($a) => $a->account_code . ' · ' . $a->name))),
+                    Ui::input('debit', 'Debit', 'number'), Ui::input('credit', 'Credit', 'number'),
+                    Ui::select('party_type', 'Party type', Ui::pairs(['' => '—', 'customer' => 'Customer', 'vendor' => 'Vendor'])),
+                    Ui::select('party_id', 'Customer', Ui::options($src['customers'] ?? []), ['show_if' => ['field' => 'party_type', 'in' => ['customer']]]),
+                    Ui::select('vendor_party_id', 'Vendor', Ui::options($src['vendors'] ?? []), ['show_if' => ['field' => 'party_type', 'in' => ['vendor']]]),
+                    Ui::input('ref_no', 'Ref no.', 'text', ['help' => 'Cheque / bill no.']), Ui::input('narration', 'Remarks')]]],
+            'values' => function ($src) {
+                $v = $src['voucher'];
+                return ['voucher_date' => Ui::ymd($v->voucher_date), 'narration' => $v->narration,
+                    'lines' => $v->entries->map(fn($e) => ['account_id' => (string) $e->account_id, 'debit' => (float) $e->debit ?: '', 'credit' => (float) $e->credit ?: '',
+                        'party_type' => (string) $e->party_type, 'party_id' => $e->party_type === 'customer' ? (string) $e->party_id : '',
+                        'vendor_party_id' => $e->party_type === 'vendor' ? (string) $e->party_id : '', 'ref_no' => $e->ref_no ?? '', 'narration' => $e->narration ?? ''])->values()->all()];
+            },
             'preview' => function ($v) {
                 $dr = collect($v['lines'] ?? [])->sum(fn($l) => (float) ($l['debit'] ?? 0)); $cr = collect($v['lines'] ?? [])->sum(fn($l) => (float) ($l['credit'] ?? 0));
                 return ['title' => 'Balance check', 'sections' => [Ui::fields(null, ['Debit' => Ui::money($dr), 'Credit' => Ui::money($cr), 'Difference' => Ui::money($dr - $cr)])]];

@@ -28,6 +28,9 @@
             <td>{{ $v->reference_type ? $v->reference_type . ' #' . $v->reference_id : 'Manual' }}</td>
             <td>
               @if(!$v->reference_type)
+              @can('vouchers.edit')
+              <a href="{{ route('vouchers.edit', [$type, $v->id]) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+              @endcan
               @can('vouchers.delete')
               <form action="{{ route('vouchers.destroy', [$type, $v->id]) }}" method="POST" class="d-inline">
                 @csrf @method('DELETE')

@@ -43,10 +43,8 @@ class VoucherController extends Controller
         return view('vouchers.create', compact('type', 'accounts', 'customers', 'vendors'));
     }
 
-    public function store(Request $request, string $type)
+    private function validated(Request $request): array
     {
-        abort_unless(in_array($type, $this->validTypes()), 404);
-
         $request->validate([
             'voucher_date'          => 'required|date',
             'narration'             => 'nullable|string|max:500',
@@ -60,17 +58,23 @@ class VoucherController extends Controller
             'lines.*.narration'     => 'nullable|string|max:500',
         ]);
 
-        try {
-            $lines = collect($request->lines)->map(fn($l) => [
-                'account_id' => $l['account_id'],
-                'debit'      => $l['debit']  ?? 0,
-                'credit'     => $l['credit'] ?? 0,
-                'party_type' => $l['party_type'] ?? null,
-                'party_id'   => !empty($l['party_type']) ? ($l['party_id'] ?? null) : null,
-                'ref_no'     => isset($l['ref_no']) ? trim($l['ref_no']) : null,
-                'narration'  => isset($l['narration']) ? trim($l['narration']) : null,
-            ])->toArray();
+        return collect($request->lines)->map(fn($l) => [
+            'account_id' => $l['account_id'],
+            'debit'      => $l['debit']  ?? 0,
+            'credit'     => $l['credit'] ?? 0,
+            'party_type' => ($l['party_type'] ?? null) ?: null,
+            'party_id'   => !empty($l['party_type']) ? (($l['party_id'] ?? null) ?: null) : null,
+            'ref_no'     => isset($l['ref_no']) ? trim($l['ref_no']) : null,
+            'narration'  => isset($l['narration']) ? trim($l['narration']) : null,
+        ])->values()->toArray();
+    }
 
+    public function store(Request $request, string $type)
+    {
+        abort_unless(in_array($type, $this->validTypes()), 404);
+        $lines = $this->validated($request);
+
+        try {
             $voucher = $this->voucherService->post(
                 $type,
                 $request->voucher_date,
@@ -88,6 +92,35 @@ class VoucherController extends Controller
 
         } catch (\Exception $e) {
             Log::error('[Voucher] Store failed', ['message' => $e->getMessage()]);
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+    }
+
+    /** Vouchers entered by hand can be corrected; ones posted by invoices, GRNs etc. are changed through their document. */
+    public function edit(string $type, $id)
+    {
+        $voucher = Voucher::with('entries')->where('type', $type)->findOrFail($id);
+        abort_if($voucher->reference_type, 403, 'This voucher was posted by ' . $voucher->reference_type . ' — change that document instead.');
+
+        $accounts  = ChartOfAccounts::active()->orWhereIn('id', $voucher->entries->pluck('account_id'))->orderBy('account_code')->get();
+        $customers = Customer::active()->orderBy('name')->get();
+        $vendors   = Vendor::active()->orderBy('name')->get();
+
+        return view('vouchers.create', compact('type', 'accounts', 'customers', 'vendors', 'voucher'));
+    }
+
+    public function update(Request $request, string $type, $id)
+    {
+        $voucher = Voucher::where('type', $type)->findOrFail($id);
+        abort_if($voucher->reference_type, 403, 'This voucher was posted by ' . $voucher->reference_type . ' — change that document instead.');
+        $lines = $this->validated($request);
+
+        try {
+            $voucher = $this->voucherService->update($voucher, $request->voucher_date, $lines, $request->narration, auth()->id());
+            Log::info('[Voucher] Updated', ['id' => $voucher->id, 'type' => $type, 'by' => auth()->id()]);
+            return redirect()->route('vouchers.index', $type)->with('success', 'Voucher ' . $voucher->voucher_no . ' updated.');
+        } catch (\Exception $e) {
+            Log::error('[Voucher] Update failed', ['id' => $id, 'message' => $e->getMessage()]);
             return back()->withInput()->with('error', $e->getMessage());
         }
     }
