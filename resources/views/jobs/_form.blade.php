@@ -41,6 +41,8 @@
       <div class="alert alert-warning"><strong>Rejected:</strong> {{ $j->rejection_reason }} — saving resubmits it for approval.</div>
     @endif
 
+    @include('jobs._pdf_import')
+
     {{-- 1. Customer --}}
     <div class="co-sec">
       <div class="co-head"><h6><span class="co-num">1</span>Customer</h6><small>Who placed the order</small></div>
@@ -211,7 +213,7 @@ $(function () {
   const taxes = @json($taxes->map(fn($t) => ['id' => $t->id, 'label' => $t->name, 'rate' => (float) $t->rate])->values());
   const seed  = @json(array_values($seed));
   const fmt = (n, d = 2) => Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const esc = s => $('<div>').text(s ?? '').html();
+  const esc = s => $('<div>').text(s ?? '').html().replace(/"/g, '&quot;'); // inch marks (44/45") stay in the value
   let idx = 0;
 
   $('.select2-js').select2({ width: '100%' });
@@ -260,7 +262,7 @@ $(function () {
       const d = Math.min(100, parseFloat(t.find('.disc').val()) || 0);
       const rate = parseFloat(t.find('.tax option:selected').data('rate')) || 0;
       const mpp = parseFloat(t.find('.pack-select option:selected').data('mpp')) || 0;
-      const g = q * p, da = g * d / 100, ta = (g - da) * rate / 100, a = g - da + ta;
+      const g = q * p, da = g * d / 100, ta = (g - da) * rate / 100, a = Math.round((g - da + ta) * 100) / 100; // per line, as saved
       const pc = mpp > 0 ? Math.floor(q / mpp + 1e-9) : null;
 
       t.find('.row-no').text(n + 1);
@@ -336,5 +338,7 @@ $(function () {
 
   (seed.length ? seed : [{}]).forEach(r => addRow(r));
   toggleCurrency(); togglePayment(); recalc();
+  // used by "Fill from customer PO / proforma PDF"
+  window.coForm = { addRow, recalc, isBlank, toggleCurrency, togglePayment, packs };
 });
 </script>
