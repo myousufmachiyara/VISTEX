@@ -6,7 +6,7 @@
   $j = $job ?? null;
   $v = fn($field, $default = null) => old($field, $j?->{$field} ?? $default);
   $seed = old('items') ?? ($j ? $j->items->map(fn($i) => [
-      'collection' => $i->collection, 'pattern_code' => $i->pattern_code, 'design' => $i->design,
+      'collection' => $i->collection, 'pattern_code' => $i->pattern_code, 'sku' => $i->sku, 'design' => $i->design,
       'color_scheme' => $i->color_scheme, 'product_id' => $i->product_id, 'quantity' => (float) $i->quantity,
       'unit_price' => (float) $i->unit_price, 'discount_pct' => (float) $i->discount_pct, 'tax_id' => $i->tax_id,
   ])->values()->all() : []);
@@ -144,7 +144,7 @@
           <table class="table table-bordered mb-2" id="linesTable">
             <thead class="table-light">
               <tr>
-                <th>#</th><th style="min-width:90px">Collection</th><th style="min-width:150px">Pattern #</th><th style="min-width:150px">Design</th>
+                <th>#</th><th style="min-width:90px">Collection</th><th style="min-width:150px">Pattern #</th><th style="min-width:100px">SKU</th><th style="min-width:150px">Design</th>
                 <th style="min-width:110px">Colour Scheme</th><th style="min-width:150px">Packaging</th>
                 <th class="text-end" style="min-width:85px">Qty (m)</th><th class="text-end">Pcs</th>
                 <th class="text-end" style="min-width:80px">Rate</th><th class="text-end" style="min-width:60px">Disc %</th>
@@ -153,7 +153,7 @@
             </thead>
             <tbody id="itemsBody"></tbody>
             <tfoot class="fw-bold">
-              <tr><td colspan="6" class="text-end">Total</td><td class="text-end" id="tQty">0</td><td class="text-end" id="tPcs"></td><td colspan="3"></td><td class="text-end" id="tAmt">0.00</td><td></td></tr>
+              <tr><td colspan="7" class="text-end">Total</td><td class="text-end" id="tQty">0</td><td class="text-end" id="tPcs"></td><td colspan="3"></td><td class="text-end" id="tAmt">0.00</td><td></td></tr>
             </tfoot>
           </table>
         </div>
@@ -235,6 +235,7 @@ $(function () {
         <td class="text-muted text-center row-no"></td>
         <td><input name="items[${i}][collection]" class="form-control f-collection" maxlength="60" value="${esc(r.collection ?? prevCollection)}"></td>
         <td><input name="items[${i}][pattern_code]" class="form-control font-monospace f-pattern" maxlength="120" value="${esc(r.pattern_code)}"></td>
+        <td><input name="items[${i}][sku]" class="form-control font-monospace f-sku" maxlength="120" value="${esc(r.sku)}"></td>
         <td><input name="items[${i}][design]" class="form-control" maxlength="191" value="${esc(r.design)}"></td>
         <td><input name="items[${i}][color_scheme]" class="form-control" maxlength="191" value="${esc(r.color_scheme)}"></td>
         <td><select name="items[${i}][product_id]" class="form-control pack-select">${packOptions(r.product_id)}</select></td>
@@ -250,7 +251,7 @@ $(function () {
 
   function isBlank(tr) {
     const t = $(tr);
-    return !t.find('.f-pattern').val() && !(parseFloat(t.find('.qty').val()) > 0) && !t.find('input[name$="[design]"]').val();
+    return !t.find('.f-pattern').val() && !t.find('.f-sku').val() && !(parseFloat(t.find('.qty').val()) > 0) && !t.find('input[name$="[design]"]').val();
   }
 
   function recalc() {

@@ -100,7 +100,7 @@ $(function () {
         cols = cells.map(c => {
           const t = c.text;
           const key = /^s\.?\s?no|^sr|^#$/i.test(t) ? 'sno' : /colou?r/i.test(t) ? 'color' : /collection/i.test(t) ? 'collection'
-            : /put.?up|pack/i.test(t) ? 'putup' : /sku|pattern|article|style|code/i.test(t) ? 'pattern' : /qty|quantity/i.test(t) ? 'qty'
+            : /put.?up|pack/i.test(t) ? 'putup' : /sku|item\s*(no|#|code)/i.test(t) ? 'sku' : /pattern|article|style|code/i.test(t) ? 'pattern' : /qty|quantity/i.test(t) ? 'qty'
             : /rate|price/i.test(t) ? 'rate' : /amount|value|total/i.test(t) ? 'amount' : /disc/i.test(t) ? 'disc' : 'design';
           if (key === 'qty' && /\b(yd|yds|yard)/i.test(t)) out.unit = 'yd';
           return { key, mid: (c.x + c.end) / 2 };
@@ -118,7 +118,7 @@ $(function () {
           (v[col.key] ??= []).push(c.text);
         });
         const txt = k => (v[k] || []).join(' ').trim();
-        if (num(txt('qty')) > 0) out.items.push({ design: txt('design'), pattern: txt('pattern'), putup: txt('putup'), color: txt('color'),
+        if (num(txt('qty')) > 0) out.items.push({ design: txt('design'), pattern: txt('pattern'), sku: txt('sku'), putup: txt('putup'), color: txt('color'),
           collection: txt('collection'), qty: num(txt('qty')), rate: num(txt('rate')), amount: num(txt('amount')), disc: num(txt('disc')) });
         return;
       }
@@ -205,7 +205,7 @@ $(function () {
       const q = d.unit === 'yd' ? +(i.qty * YD).toFixed(4) : i.qty;
       const r = d.unit === 'yd' ? +(i.rate / YD).toFixed(4) : i.rate;   // rates are kept to 4 decimals
       pdfTotal += i.amount || i.qty * i.rate;
-      window.coForm.addRow({ collection: i.collection, pattern_code: i.pattern, design: i.design, color_scheme: i.color,
+      window.coForm.addRow({ collection: i.collection, pattern_code: i.pattern, sku: i.sku, design: i.design, color_scheme: i.color,
         product_id: pack ? pack.id : '', quantity: q, unit_price: r, discount_pct: i.disc || 0 });
     });
     window.coForm.recalc();

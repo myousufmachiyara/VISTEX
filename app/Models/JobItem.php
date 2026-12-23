@@ -9,7 +9,7 @@ class JobItem extends Model
     protected $table = 'job_order_items';
 
     protected $fillable = [
-        'job_id', 'collection', 'pattern_code', 'design', 'color_scheme',
+        'job_id', 'collection', 'pattern_code', 'sku', 'design', 'color_scheme',
         'product_id', 'quantity', 'measurement_unit',
         'unit_price', 'discount_pct', 'tax_id', 'tax_amount', 'amount', 'quantity_fulfilled',
     ];

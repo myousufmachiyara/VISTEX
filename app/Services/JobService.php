@@ -105,6 +105,7 @@ class JobService
                 'job_id'           => $job->id,
                 'collection'       => $clean($item['collection'] ?? null),
                 'pattern_code'     => $clean($item['pattern_code'] ?? null),
+                'sku'              => $clean($item['sku'] ?? null),
                 'design'           => $clean($item['design'] ?? null),
                 'color_scheme'     => $clean($item['color_scheme'] ?? null),
                 'product_id'       => !empty($item['product_id']) ? $item['product_id'] : null,

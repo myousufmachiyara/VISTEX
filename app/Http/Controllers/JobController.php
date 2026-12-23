@@ -85,6 +85,7 @@ class JobController extends Controller
             'items'                => 'required|array|min:1',
             'items.*.collection'   => 'nullable|string|max:60',
             'items.*.pattern_code' => 'nullable|string|max:120',
+            'items.*.sku'          => 'nullable|string|max:120',
             'items.*.design'       => 'nullable|string|max:191',
             'items.*.color_scheme' => 'nullable|string|max:191',
             'items.*.product_id'   => 'nullable|exists:products,id',

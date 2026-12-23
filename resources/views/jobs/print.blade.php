@@ -51,11 +51,11 @@
 
   <div class="label">Item Details</div>
   <table class="lines">
-    <thead><tr><th>S.No</th><th>Collection</th><th>Pattern #</th><th>Design</th><th>Colour Scheme</th><th>Packaging</th><th>Qty (m)</th><th>Pcs</th><th>Rate</th><th>Disc %</th><th>Amount ({{ $cur }})</th></tr></thead>
+    <thead><tr><th>S.No</th><th>Collection</th><th>Pattern #</th><th>SKU</th><th>Design</th><th>Colour Scheme</th><th>Packaging</th><th>Qty (m)</th><th>Pcs</th><th>Rate</th><th>Disc %</th><th>Amount ({{ $cur }})</th></tr></thead>
     <tbody>
       @foreach($job->items as $n => $i)
       <tr>
-        <td class="c">{{ $n + 1 }}</td><td class="c">{{ $i->collection }}</td><td class="c mono">{{ $i->pattern_code }}</td>
+        <td class="c">{{ $n + 1 }}</td><td class="c">{{ $i->collection }}</td><td class="c mono">{{ $i->pattern_code }}</td><td class="c mono">{{ $i->sku }}</td>
         <td>{{ $i->design }}</td><td>{{ $i->color_scheme }}</td><td>{{ $i->product->name ?? '' }}</td>
         <td class="r">{{ number_format($i->quantity, 2) }}</td><td class="r">{{ $i->pieces !== null ? number_format($i->pieces) : '' }}</td>
         <td class="r">{{ rtrim(rtrim(number_format($i->unit_price, 4), '0'), '.') }}</td>
@@ -64,7 +64,7 @@
       </tr>
       @endforeach
     </tbody>
-    <tfoot><tr><td colspan="6" class="r">TOTAL</td><td class="r">{{ number_format($job->total_meters, 2) }}</td><td class="r">{{ $pcsTotal ? number_format($pcsTotal) : '' }}</td><td></td><td></td><td class="r">{{ $cur }} {{ number_format($job->total_amount, 2) }}</td></tr></tfoot>
+    <tfoot><tr><td colspan="7" class="r">TOTAL</td><td class="r">{{ number_format($job->total_meters, 2) }}</td><td class="r">{{ $pcsTotal ? number_format($pcsTotal) : '' }}</td><td></td><td></td><td class="r">{{ $cur }} {{ number_format($job->total_amount, 2) }}</td></tr></tfoot>
   </table>
 
   @if((float) $job->discount_amount || (float) $job->tax_amount || $cur !== 'PKR')

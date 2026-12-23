@@ -50,7 +50,7 @@
       <div class="table-responsive">
         <table class="table table-bordered table-sm">
           <thead class="table-light">
-            <tr><th>#</th><th>Collection</th><th>Pattern #</th><th>Design</th><th>Colour Scheme</th><th>Packaging</th>
+            <tr><th>#</th><th>Collection</th><th>Pattern #</th><th>SKU</th><th>Design</th><th>Colour Scheme</th><th>Packaging</th>
               <th class="text-end">Qty (m)</th><th class="text-end">Pcs</th><th class="text-end">Packed</th><th class="text-end">Dispatched</th><th class="text-end">Rate</th><th class="text-end">Disc %</th><th class="text-end">Tax</th><th class="text-end">Amount</th></tr>
           </thead>
           <tbody>
@@ -59,6 +59,7 @@
               <td>{{ $n + 1 }}</td>
               <td>{{ $item->collection }}</td>
               <td class="font-monospace">{{ $item->pattern_code }}</td>
+              <td class="font-monospace">{{ $item->sku }}</td>
               <td>{{ $item->design }}</td>
               <td>{{ $item->color_scheme }}</td>
               <td>{{ $item->product->name ?? '—' }}</td>
@@ -74,7 +75,7 @@
             @endforeach
           </tbody>
           <tfoot class="fw-bold">
-            <tr><td colspan="6" class="text-end">Total</td><td class="text-end">{{ number_format($job->total_meters, 2) }}</td><td class="text-end">{{ $pcsTotal ? number_format($pcsTotal) : '' }}</td><td></td><td></td><td colspan="3"></td><td class="text-end">{{ $cur }} {{ number_format($job->total_amount, 2) }}</td></tr>
+            <tr><td colspan="7" class="text-end">Total</td><td class="text-end">{{ number_format($job->total_meters, 2) }}</td><td class="text-end">{{ $pcsTotal ? number_format($pcsTotal) : '' }}</td><td></td><td></td><td colspan="3"></td><td class="text-end">{{ $cur }} {{ number_format($job->total_amount, 2) }}</td></tr>
           </tfoot>
         </table>
       </div>

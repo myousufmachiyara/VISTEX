@@ -45,7 +45,7 @@ class Jobs extends Module
         foreach ($j->items as $n => $i) {
             $sent = (float) \App\Models\StockMovementItem::where('job_item_id', $i->id)->whereHas('stockMovement', fn($q) => $q->where('status', 'Received'))
                 ->sum(\Illuminate\Support\Facades\DB::raw('quantity - returned_qty'));
-            $rows[] = [$n + 1, trim(implode(' · ', array_filter([$i->collection, $i->pattern_code, $i->design, $i->color_scheme]))), $i->product->name ?? '—',
+            $rows[] = [$n + 1, trim(implode(' · ', array_filter([$i->collection, $i->pattern_code, $i->sku ? 'SKU ' . $i->sku : null, $i->design, $i->color_scheme]))), $i->product->name ?? '—',
                 Ui::qty($i->quantity, 2), $i->pieces !== null ? number_format($i->pieces) : '', ($p = ProductionService::packedFor($i->id)) ? number_format($p) : '',
                 $sent ? number_format($sent) : '', Ui::qty($i->unit_price, 4), (float) $i->discount_pct ? Ui::qty($i->discount_pct) : '', Ui::money($i->amount)];
         }
@@ -92,7 +92,7 @@ class Jobs extends Module
             Ui::input('payment_term_days', 'Days', 'number', ['show_if' => ['field' => 'payment_term_type', 'in' => ['credit', 'pdc']], 'required' => true]),
             Ui::input('payment_term_note', 'Payment note', 'text', ['show_if' => ['field' => 'payment_term_type', 'in' => ['other']], 'required' => true]),
             ['type' => 'lines', 'name' => 'items', 'label' => 'Order lines', 'min' => 1, 'title_field' => 'pattern_code', 'fields' => [
-                Ui::input('collection', 'Collection'), Ui::input('pattern_code', 'Pattern #'), Ui::input('design', 'Design'), Ui::input('color_scheme', 'Colour scheme'),
+                Ui::input('collection', 'Collection'), Ui::input('pattern_code', 'Pattern #'), Ui::input('sku', 'SKU'), Ui::input('design', 'Design'), Ui::input('color_scheme', 'Colour scheme'),
                 Ui::select('product_id', 'Packaging (SKU)', Ui::options($src['packagings'] ?? [], 'id', fn($p) => $p->name . ($p->sku ? ' (' . $p->sku . ')' : ''))),
                 Ui::req(Ui::input('quantity', 'Qty (m)', 'number')), Ui::req(Ui::input('unit_price', 'Rate', 'number')),
                 Ui::input('discount_pct', 'Discount %', 'number'), Ui::select('tax_id', 'Tax', Ui::options($src['taxes'] ?? []))]],
@@ -129,7 +129,7 @@ class Jobs extends Module
                                  'dispatch_tolerance_pct', 'payment_term_type', 'payment_term_days', 'payment_term_note', 'remarks'] as $k) $v[$k] = $j->$k === null ? '' : (string) $j->$k;
                     $v['order_date'] = Ui::ymd($j->order_date); $v['expected_date'] = Ui::ymd($j->expected_date);
                     $v['term_ids'] = array_map('strval', $src['selectedIds'] ?? []);
-                    $v['items'] = $j->items->map(fn($i) => ['collection' => $i->collection, 'pattern_code' => $i->pattern_code, 'design' => $i->design, 'color_scheme' => $i->color_scheme,
+                    $v['items'] = $j->items->map(fn($i) => ['collection' => $i->collection, 'pattern_code' => $i->pattern_code, 'sku' => $i->sku, 'design' => $i->design, 'color_scheme' => $i->color_scheme,
                         'product_id' => (string) ($i->product_id ?? ''), 'quantity' => (float) $i->quantity, 'unit_price' => (float) $i->unit_price,
                         'discount_pct' => (float) $i->discount_pct ?: '', 'tax_id' => (string) ($i->tax_id ?? '')])->all();
                     return $v;
