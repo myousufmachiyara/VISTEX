@@ -33,7 +33,7 @@ class PurchaseOrderAmendmentController extends Controller
             'total_meters_required'   => 'nullable|numeric|min:0.001',
             'rate_per_pick'           => 'nullable|numeric|min:0',
             'weaving_rate'            => 'nullable|numeric|min:0',
-            'payment_term_type'       => 'nullable|in:cash,credit,pdc,other',
+            'payment_term_type'       => 'nullable|in:cash,credit,pdc,advance,other',
             'payment_term_days'       => 'nullable|integer|min:1',
             'remarks'                 => 'nullable|string',
         ]);

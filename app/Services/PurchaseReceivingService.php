@@ -378,6 +378,8 @@ class PurchaseReceivingService
 
     private function createPdcForReceiving(PurchaseReceiving $receiving, PurchaseOrder $po, float $amount, ?int $userId): void
     {
+        // 'advance': the vendor was paid before delivery (payment voucher on the vendor), so the GRN only posts the
+        // payable against that advance — no cheque / PDC is due. 'other' is settled outside the PDC flow too.
         if (!in_array($po->payment_term_type, ['cash', 'credit', 'pdc']) || $amount <= 0) return;
 
         $dueDate = $po->payment_term_type === 'cash'

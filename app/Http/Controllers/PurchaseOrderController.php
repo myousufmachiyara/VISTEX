@@ -139,7 +139,7 @@ class PurchaseOrderController extends Controller
             'order_date' => 'required|date', 'expected_date' => 'nullable|date|after_or_equal:order_date',
             'broker_id' => 'nullable|exists:brokers,id',
             'broker_commission_amount' => 'required_with:broker_id|nullable|numeric|min:0',
-            'payment_term_type' => 'required|in:cash,credit,pdc,other',
+            'payment_term_type' => 'required|in:cash,credit,pdc,advance,other',
             'payment_term_days' => 'required_if:payment_term_type,credit,pdc|nullable|integer|min:1',
             'payment_term_note' => 'required_if:payment_term_type,other|nullable|string|max:255',
             'gst_applicable' => 'required|boolean', 'tax_id' => 'required_if:gst_applicable,1|nullable|exists:tax_masters,id',
@@ -756,6 +756,7 @@ class PurchaseOrderController extends Controller
             'credit' => ($order->payment_term_days ? $order->payment_term_days . ' days after invoice' : 'Credit'),
             'pdc' => ($order->payment_term_days ? 'PDC — ' . $order->payment_term_days . ' days after invoice' : 'PDC'),
             'other' => e($order->payment_term_note ?: 'As agreed'),
+            'advance' => 'Advance (paid before delivery)' . ($order->payment_term_note ? ' — ' . e($order->payment_term_note) : ''),
             default => '-',
         };
  

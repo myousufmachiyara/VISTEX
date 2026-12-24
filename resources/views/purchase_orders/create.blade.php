@@ -109,6 +109,7 @@
                 <option value="cash" selected>Cash</option>
                 <option value="credit">Credit</option>
                 <option value="pdc">PDC</option>
+                <option value="advance">Advance (already paid — no PDC)</option>
                 <option value="other">Other</option>
               </select>
             </div>
@@ -370,7 +371,8 @@
   $('#payment_term_type').on('change', function () {
     const val = $(this).val();
     $('#paymentDaysField').toggle(val === 'credit' || val === 'pdc');
-    $('#paymentNoteField').toggle(val === 'other');
+    $('#paymentNoteField').toggle(val === 'other' || val === 'advance');
+    $('#paymentNoteField label').text(val === 'advance' ? 'Advance details (amount / voucher)' : 'Note');
   });
 
   $(document).on('change', '#payment_term_days_select', function () {

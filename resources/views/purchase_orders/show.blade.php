@@ -126,7 +126,7 @@
         <div class="col-md-3"><strong>Vendor:</strong> {{ $order->vendor->name ?? '' }}</div>
         <div class="col-md-3"><strong>Category:</strong> {{ $order->category->name ?? '' }}</div>
         <div class="col-md-3"><strong>Drop Off:</strong> {{ $order->dropOffLocation->name ?? '' }}</div>
-        <div class="col-md-3"><strong>Payment Term:</strong> {{ ucfirst($order->payment_term_type) }} {{ $order->payment_term_days ? "({$order->payment_term_days} days)" : '' }}</div>
+        <div class="col-md-3"><strong>Payment Term:</strong> {{ $order->payment_term_type === 'advance' ? 'Advance (paid — no PDC)' : ucfirst($order->payment_term_type) }} {{ $order->payment_term_days ? "({$order->payment_term_days} days)" : '' }}{{ $order->payment_term_note ? ' — ' . $order->payment_term_note : '' }}</div>
       </div>
       <div class="row mb-3">
         <div class="col-md-3"><strong>Order Date:</strong> {{ $order->order_date->format('d-M-Y') }}</div>

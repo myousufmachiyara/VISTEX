@@ -189,7 +189,7 @@ class PurchaseOrders extends Module
                     $po = PurchaseOrder::findOrFail($ctx['id'] ?? 0);
                     $f = [Ui::input('expected_date', 'Expected date', 'date')];
                     if ($po->type === 'weaving') { $f[] = Ui::input('total_meters_required', 'Total meters required', 'number'); $f[] = Ui::input('rate_per_pick', 'Rate per pick', 'number'); }
-                    $f[] = Ui::select('payment_term_type', 'Payment term', Ui::pairs(['cash' => 'Cash', 'credit' => 'Credit', 'pdc' => 'PDC', 'other' => 'Other']));
+                    $f[] = Ui::select('payment_term_type', 'Payment term', Ui::pairs(['cash' => 'Cash', 'credit' => 'Credit', 'pdc' => 'PDC', 'advance' => 'Advance (already paid — no PDC)', 'other' => 'Other']));
                     $f[] = Ui::input('payment_term_days', 'Payment days', 'number');
                     $f[] = Ui::input('remarks', 'Remarks (replaces existing)', 'textarea');
                     $f[] = Ui::req(Ui::input('reason', 'Reason for amendment', 'textarea'));
@@ -248,9 +248,9 @@ class PurchaseOrders extends Module
             $f[] = Ui::select('broker_id', 'Broker (optional)', Ui::options($src['brokers'] ?? []));
             $f[] = Ui::input('broker_commission_amount', 'Broker commission amount', 'number', ['show_if' => ['field' => 'broker_id', 'filled' => true]]);
         }
-        $f[] = Ui::req(Ui::select('payment_term_type', 'Payment term', Ui::pairs(['cash' => 'Cash', 'credit' => 'Credit', 'pdc' => 'PDC', 'other' => 'Other'])));
+        $f[] = Ui::req(Ui::select('payment_term_type', 'Payment term', Ui::pairs(['cash' => 'Cash', 'credit' => 'Credit', 'pdc' => 'PDC', 'advance' => 'Advance (already paid — no PDC)', 'other' => 'Other'])));
         $f[] = Ui::input('payment_term_days', 'Days', 'number', ['show_if' => ['field' => 'payment_term_type', 'in' => ['credit', 'pdc']], 'required' => true]);
-        $f[] = Ui::input('payment_term_note', 'Payment note', 'text', ['show_if' => ['field' => 'payment_term_type', 'in' => ['other']], 'required' => true]);
+        $f[] = Ui::input('payment_term_note', 'Payment note', 'text', ['show_if' => ['field' => 'payment_term_type', 'in' => ['other', 'advance']]]);
         $f[] = Ui::req(Ui::select('gst_applicable', 'GST terms', Ui::pairs(['1' => 'With GST', '0' => 'Without GST'])));
         $f[] = Ui::select('tax_id', 'Tax', Ui::options($src['taxes'] ?? [], 'id', fn($t) => $t->name . ' (' . Ui::qty($t->rate) . '%)'), ['show_if' => ['field' => 'gst_applicable', 'in' => ['1']], 'required' => true]);
 

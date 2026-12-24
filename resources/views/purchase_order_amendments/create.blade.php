@@ -26,6 +26,7 @@
               <option value="cash" @selected($po->payment_term_type=='cash')>Cash</option>
               <option value="credit" @selected($po->payment_term_type=='credit')>Credit</option>
               <option value="pdc" @selected($po->payment_term_type=='pdc')>PDC</option>
+              <option value="advance" @selected($po->payment_term_type=='advance')>Advance (already paid — no PDC)</option>
               <option value="other" @selected($po->payment_term_type=='other')>Other</option>
             </select>
           </div>

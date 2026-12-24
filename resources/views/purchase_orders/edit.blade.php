@@ -119,6 +119,7 @@
               <option value="cash" @selected($order->payment_term_type == 'cash')>Cash</option>
               <option value="credit" @selected($order->payment_term_type == 'credit')>Credit</option>
               <option value="pdc" @selected($order->payment_term_type == 'pdc')>PDC</option>
+              <option value="advance" @selected($order->payment_term_type == 'advance')>Advance (already paid — no PDC)</option>
               <option value="other" @selected($order->payment_term_type == 'other')>Other</option>
             </select>
           </div>
@@ -403,7 +404,7 @@
   $('#payment_term_type').on('change', function () {
     const val = $(this).val();
     $('#paymentDaysField').toggle(val === 'credit' || val === 'pdc');
-    $('#paymentNoteField').toggle(val === 'other');
+    $('#paymentNoteField').toggle(val === 'other' || val === 'advance');
   });
 
   $(document).on('change', '#payment_term_days_select', function () {

@@ -309,7 +309,7 @@ class ChallanController extends Controller
             'amend.expected_date'            => 'nullable|date',
             'amend.total_meters_required'    => 'nullable|numeric|min:0.001',
             'amend.rate_per_pick'            => 'nullable|numeric|min:0',
-            'amend.payment_term_type'        => 'nullable|in:cash,credit,pdc,other',
+            'amend.payment_term_type'        => 'nullable|in:cash,credit,pdc,advance,other',
             'amend.payment_term_days'        => 'nullable|integer|min:1',
         ]);
 

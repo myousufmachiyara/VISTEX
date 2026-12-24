@@ -107,7 +107,7 @@
           <div class="col-md-3 mb-3"><label>New Payment Term</label>
             <select name="amend[payment_term_type]" class="form-control">
               <option value="">No change ({{ $po['payment_term_type'] }})</option>
-              @foreach(['cash','credit','pdc','other'] as $t)<option value="{{ $t }}" @selected(old('amend.payment_term_type')==$t)>{{ ucfirst($t) }}</option>@endforeach
+              @foreach(['cash','credit','pdc','advance','other'] as $t)<option value="{{ $t }}" @selected(old('amend.payment_term_type')==$t)>{{ ucfirst($t) }}</option>@endforeach
             </select>
           </div>
           <div class="col-md-3 mb-3"><label>Payment Days</label><input type="number" name="amend[payment_term_days]" class="form-control" placeholder="{{ $po['payment_term_days'] }}" value="{{ old('amend.payment_term_days') }}"></div>
