@@ -200,4 +200,5 @@
   </form>
 </div></div></div>
 @endif
+@include('partials.history', ['subject' => $movement])
 @endsection

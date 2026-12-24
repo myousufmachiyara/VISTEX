@@ -15,7 +15,7 @@
     </header>
     <div class="card-body">
       <table class="table table-bordered table-striped">
-        <thead><tr><th>Date</th><th>Voucher #</th><th>Narration</th><th class="text-end">Amount</th><th>Source</th><th>Action</th></tr></thead>
+        <thead><tr><th>Date</th><th>Voucher #</th><th>Narration</th><th class="text-end">Amount</th><th>Source</th><th>Created by</th><th>Action</th></tr></thead>
         <tbody>
           @foreach($vouchers as $v)
           <tr>
@@ -26,6 +26,7 @@
             <td>{{ $v->narration }}</td>
             <td class="text-end">{{ number_format($v->total_debit, 2) }}</td>
             <td>{{ $v->reference_type ? $v->reference_type . ' #' . $v->reference_id : 'Manual' }}</td>
+            <td class="small">{{ $v->creator->name ?? 'System' }}<br><span class="text-muted">{{ $v->created_at?->format('d-M H:i') }}</span>@if($v->updated_by && $v->updated_at && $v->updated_at->gt($v->created_at->copy()->addSeconds(5)))<br><span class="text-warning">edited {{ $v->updated_at->format('d-M H:i') }}</span>@endif</td>
             <td>
               @if(!$v->reference_type)
               @can('vouchers.edit')
@@ -56,6 +57,8 @@
           <thead><tr><th>Account</th><th>Party</th><th>Ref No.</th><th>Remarks</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>
           <tbody id="vm_body"></tbody>
         </table>
+        <p class="small text-muted mb-1"><i class="fas fa-user"></i> Created by <span id="vm_created"></span></p>
+        <div id="vm_history"></div>
       </div>
       <footer class="card-footer text-end"><button type="button" class="btn btn-default modal-dismiss">Close</button></footer>
     </section>
@@ -73,6 +76,10 @@ function showVoucher(type, id) {
       html += `<tr><td>${e.account_name}</td><td>${e.party_name ?? '—'}</td><td>${$('<i>').text(e.ref_no ?? '').html()}</td><td>${$('<i>').text(e.remarks ?? '').html()}</td><td class="text-end">${e.debit > 0 ? e.debit.toFixed(2) : ''}</td><td class="text-end">${e.credit > 0 ? e.credit.toFixed(2) : ''}</td></tr>`;
     });
     $('#vm_body').html(html);
+    $('#vm_created').text(data.created ?? '');
+    const esc = s => $('<i>').text(s ?? '').html();
+    $('#vm_history').html((data.history || []).length ? '<strong class="small">History</strong><table class="table table-sm table-bordered small mb-0"><tbody>'
+      + data.history.map(h => `<tr><td style="width:120px">${esc(h.when)}</td><td style="width:110px">${esc(h.who)}</td><td style="width:90px">${esc(h.event)}</td><td>${esc(h.details)}</td></tr>`).join('') + '</tbody></table>' : '');
     $.magnificPopup.open({ items: { src: '#voucherModal' }, type: 'inline' });
   });
 }
