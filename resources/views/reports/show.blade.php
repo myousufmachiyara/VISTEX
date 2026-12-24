@@ -96,6 +96,13 @@
               </select>
             </div>
           @endif
+          @if(in_array('job', $inputs))
+            <div class="col-12 col-md-3"><label class="small">Job / Customer PO</label>
+              <select name="job_id" class="form-select form-select-sm select2-js"><option value="">All jobs</option>
+                @foreach($options['jobs'] as $j)<option value="{{ $j->id }}" @selected($f['job_id'] == $j->id)>{{ $j->name }}</option>@endforeach
+              </select>
+            </div>
+          @endif
           @if(in_array('voucher_type', $inputs))
             <div class="col-6 col-md-2"><label class="small">Voucher type</label>
               <select name="voucher_type" class="form-select form-select-sm"><option value="">All</option>

@@ -49,7 +49,7 @@ class ReportController extends Controller
             'category_id' => 'nullable|integer', 'days' => 'nullable|integer|min:1|max:3650',
             'location_scope' => 'nullable|in:own,mills,all',
             'account_id' => 'nullable|integer', 'party' => ['nullable', 'regex:/^(customer|vendor|broker):\d+$/'],
-            'voucher_type' => 'nullable|in:journal,payment,receipt,contra,system',
+            'voucher_type' => 'nullable|in:journal,payment,receipt,contra,system', 'job_id' => 'nullable|integer',
         ]);
 
         $today = now()->toDateString();
@@ -66,6 +66,7 @@ class ReportController extends Controller
             'account_id'     => $request->integer('account_id') ?: null,
             'party'          => $request->input('party') ?: null,
             'voucher_type'   => $request->input('voucher_type') ?: null,
+            'job_id'         => $request->integer('job_id') ?: null,
         ];
         // accounting periods open on the 1st of the month rather than on today
         if ($group === 'accounts' && !$request->filled('from')) $f['from'] = now()->startOfMonth()->toDateString();
@@ -93,7 +94,9 @@ class ReportController extends Controller
             }
             return ['vendors' => $none, 'products' => $none, 'locations' => $none, 'mills' => $none, 'categories' => $none,
                 'accounts' => $accounts->map(fn($a) => (object) ['id' => $a->id, 'name' => $a->account_code . ' — ' . $a->name, 'type' => $a->account_type]),
-                'parties' => $parties];
+                'parties' => $parties,
+                'jobs' => \App\Models\Job::with('customer:id,name')->orderByDesc('id')->get(['id', 'job_no', 'customer_po_number', 'customer_id'])
+                    ->map(fn($j) => (object) ['id' => $j->id, 'name' => $j->job_no . ($j->customer_po_number ? ' · PO ' . $j->customer_po_number : '') . ' · ' . ($j->customer->name ?? ''), 'customer' => 'customer:' . $j->customer_id])];
         }
         // processing reports cover both the greige sent to mills and the processed fabric that comes back
         $catCode = match ($group) { 'yarn' => ['yarn'], 'greige' => ['greige'], 'processing' => ['processed', 'greige'], default => null };

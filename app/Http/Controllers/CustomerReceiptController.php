@@ -40,10 +40,25 @@ class CustomerReceiptController extends Controller
         $request->validate(['customer_id' => 'required|exists:customers,id', 'receipt_date' => 'required|date', 'account_id' => 'required|exists:chart_of_accounts,id',
             'method' => 'required|in:cash,bank,cheque,pdc', 'cheque_date' => 'nullable|required_if:method,pdc|date', 'reference' => 'nullable|string|max:100', 'currency' => 'required|string|size:3',
             'exchange_rate' => 'nullable|numeric|min:0', 'amount' => 'required|numeric|min:0.01', 'remarks' => 'nullable|string',
-            'allocations' => 'nullable|array', 'allocations.*.customer_invoice_id' => 'required|integer', 'allocations.*.amount' => 'nullable|numeric|min:0']);
+            'allocations' => 'nullable|array', 'allocations.*.customer_invoice_id' => 'required|integer', 'allocations.*.amount' => 'nullable|numeric|min:0',
+            'wht_amount' => 'nullable|numeric|min:0', 'wht_rate' => 'nullable|numeric|min:0|max:100', 'wht_certificate_no' => 'nullable|string|max:100']);
         try {
-            $r = $this->service->create($request->except('allocations', '_token'), $request->input('allocations', []), auth()->id());
-            return redirect()->route('customer_receipts.show', $r->id)->with('success', "Receipt {$r->receipt_no} posted.");
+            $wht = null;
+            $r = \Illuminate\Support\Facades\DB::transaction(function () use ($request, &$wht) {
+                $r = $this->service->create($request->except('allocations', '_token', 'wht_amount', 'wht_rate', 'wht_certificate_no'), $request->input('allocations', []), auth()->id());
+                // WHT the customer deducted from this payment: against the one invoice paid, otherwise on account
+                if ((float) $request->wht_amount > 0) {
+                    $inv = $r->allocations->pluck('customer_invoice_id')->unique();
+                    $wht = app(\App\Services\WhtService::class)->create(array_filter([
+                        'reference_type' => $inv->count() === 1 ? 'CustomerInvoice' : null, 'reference_id' => $inv->count() === 1 ? $inv->first() : null,
+                        'party_type' => 'customer', 'party_id' => $r->customer_id, 'note_date' => $r->receipt_date->format('Y-m-d'),
+                        'rate' => $request->wht_rate, 'amount' => $request->wht_amount, 'certificate_no' => $request->wht_certificate_no,
+                        'remarks' => "Deducted from receipt {$r->receipt_no}",
+                    ], fn($v) => $v !== null && $v !== ''), auth()->id());
+                }
+                return $r;
+            });
+            return redirect()->route('customer_receipts.show', $r->id)->with('success', "Receipt {$r->receipt_no} posted." . ($wht ? " WHT {$wht->wht_no} of " . number_format($wht->amount, 2) . ' recorded.' : ''));
         } catch (\Exception $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }

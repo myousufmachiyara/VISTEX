@@ -129,4 +129,5 @@
     </footer>
   </section>
 </div></div>
+@include('partials.history', ['subject' => $challan])
 @endsection

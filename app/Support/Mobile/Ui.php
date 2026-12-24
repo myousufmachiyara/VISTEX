@@ -58,6 +58,40 @@ class Ui
             'footer' => $footer ? array_map(fn($v) => $v === null ? '' : (string) $v, array_values($footer)) : null];
     }
 
+    /** History of a record (who created / changed it) as a table section, or null when nothing is recorded. */
+    public static function history($model): ?array
+    {
+        if (!$model || !\App\Services\ActivityLogger::ready()) return null;
+        $logs = \App\Models\ActivityLog::for($model);
+        if ($logs->isEmpty()) return null;
+        return self::table('History', ['When', 'Who', 'Action', 'Details'], $logs->map(fn($l) => [
+            $l->created_at?->format('d-M-y H:i'), $l->user->name ?? 'System', ucfirst($l->event),
+            isset($l->changes['_lines']) ? 'lines changed' : (isset($l->changes['_new']) ? '' : collect($l->changes ?? [])->map(fn($p, $k) => str_replace('_', ' ', $k) . ': ' . (is_array($p[0] ?? null) ? '…' : ($p[0] ?? '—')) . ' → ' . (is_array($p[1] ?? null) ? '…' : ($p[1] ?? '—')))->implode('; ')),
+        ])->all());
+    }
+
+    /** App form to deduct withholding tax on a document (GRN, mill bill, sale invoice). */
+    public static function whtForm(string $refType, string $source, string $srcKey, callable $gross, string $what): array
+    {
+        return ['title' => 'Deduct WHT', 'route' => 'wht_notes.store', 'perm' => 'vouchers.index', 'source' => $source,
+            'source_params' => fn($ctx) => ['id' => $ctx['id'] ?? 0],
+            'fields' => fn($src) => [Ui::input('reference_type', '', 'hidden'), Ui::input('reference_id', '', 'hidden'),
+                Ui::req(Ui::input('note_date', 'Date', 'date')), Ui::input('base_amount', 'On amount', 'number'),
+                Ui::input('rate', 'WHT %', 'number', ['help' => 'or enter the amount below']), Ui::input('amount', 'WHT amount', 'number'),
+                Ui::input('certificate_no', 'Certificate / CPR no.'), Ui::input('remarks', 'Remarks')],
+            'values' => fn($src) => ['reference_type' => $refType, 'reference_id' => $src[$srcKey]->id, 'note_date' => now()->toDateString(), 'base_amount' => round($gross($src[$srcKey]), 2)],
+            'notes' => $what];
+    }
+
+    /** WHT notes of a document as a table section. */
+    public static function whtTable(string $refType, int $id): ?array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('wht_notes')) return null;
+        $n = \App\Models\WhtNote::forDocument($refType, $id);
+        return $n->isEmpty() ? null : self::table('Withholding tax', ['WHT #', 'Date', 'Rate', ['label' => 'Amount', 'align' => 'right'], 'Certificate'],
+            $n->map(fn($w) => [$w->wht_no, self::date($w->note_date), $w->rate !== null ? self::qty($w->rate, 3) . '%' : '', $w->currency . ' ' . self::money($w->amount), $w->certificate_no ?? ''])->all());
+    }
+
     public static function text(?string $title, ?string $text): array { return ['type' => 'text', 'title' => $title, 'text' => (string) $text]; }
 
     /** A list of links to other records (opens their detail in the app). */

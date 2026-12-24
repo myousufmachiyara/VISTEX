@@ -85,6 +85,7 @@ class VoucherService
                 throw new \Exception("Voucher does not balance: Debit {$totalDebit} != Credit {$totalCredit}.");
             }
 
+            $before = \App\Services\ActivityLogger::voucherLines($voucher);
             $voucher->update(['voucher_date' => $voucherDate, 'narration' => $narration, 'updated_by' => $userId]);
             $voucher->entries()->delete();
             foreach ($lines as $line) {
@@ -99,6 +100,7 @@ class VoucherService
                     'ref_no'     => ($line['ref_no'] ?? null) ?: null,
                 ]);
             }
+            \App\Services\ActivityLogger::lines($voucher, $before, \App\Services\ActivityLogger::voucherLines($voucher));
             return $voucher->load('entries.account');
         });
     }

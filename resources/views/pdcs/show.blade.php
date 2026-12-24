@@ -7,6 +7,10 @@
     @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
     <header class="card-header"><h2 class="card-title">{{ $pdc->pdc_no }}</h2></header>
     <div class="card-body">
+      @if(in_array($pdc->reference_type, ['PurchaseReceiving', 'MillBill']) && $pdc->party_type === 'vendor')
+        @php $whtDoc = $pdc->reference_type === 'PurchaseReceiving' ? \App\Models\PurchaseReceiving::find($pdc->reference_id) : \App\Models\MillBill::find($pdc->reference_id); @endphp
+        @if($whtDoc)@include('wht_notes._doc_box', ['type' => $pdc->reference_type, 'id' => $whtDoc->id, 'gross' => (float) ($whtDoc->amount ?? $whtDoc->total), 'currency' => 'PKR', 'party' => 'vendor'])@endif
+      @endif
       <div class="row mb-3">
         <div class="col-md-3"><strong>Party:</strong> {{ $pdc->party->name ?? '' }}</div>
         <div class="col-md-3"><strong>Total Amount:</strong> {{ number_format($pdc->amount, 2) }}</div>
@@ -184,4 +188,5 @@ if ($('#addChequesForm').length) {
   });
 }
 </script>
+@include('partials.history', ['subject' => $pdc, 'extra' => \App\Models\ActivityLog::with('user:id,name')->where('subject_type', 'PdcCheque')->whereIn('subject_id', $pdc->cheques()->withTrashed()->pluck('id'))->get()])
 @endsection

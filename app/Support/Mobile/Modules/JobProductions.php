@@ -87,6 +87,13 @@ class JobProductions extends Module
             $inv = $p->packingLists->pluck('invoice')->filter()->unique('id');
             if ($inv->isNotEmpty()) $s[] = Ui::links('Commercial invoices', $inv->map(fn($i) => Ui::link('customer_invoices', $i->id, $i->invoice_no, Ui::date($i->invoice_date) . ' · ' . $i->status))->values()->all());
         }
+        $ex = $data['expenses'] ?? collect();
+        if ($ex->isNotEmpty()) {
+            $s[] = Ui::table('Expenses against this order', ['Date', 'Account', 'Description', 'Staff', 'Payable', ['label' => 'Amount', 'align' => 'right']],
+                $ex->map(fn($e) => [Ui::date($e->expense_date), $e->expenseAccount->name ?? '', $e->description ?? '', $e->staffAccount->name ?? '',
+                    ($e->payableAccount->name ?? '') . ($e->vendor ? ' · ' . $e->vendor->name : ''), Ui::money($e->amount)])->all(),
+                ['Total', '', '', '', '', Ui::money($ex->sum('amount'))]);
+        }
         return ['title' => $p->production_no, 'subtitle' => ($job->customer->name ?? '') . ' · ' . $job->job_no, 'status' => $p->status, 'sections' => $s];
     }
 
@@ -108,6 +115,7 @@ class JobProductions extends Module
             if ($p->qcs->isNotEmpty()) $a[] = $this->formAct('Delete a QC', 'delete_qc', ['id' => $id], ['style' => 'danger']);
             if ($p->cuttings->isNotEmpty()) $a[] = $this->formAct('Delete a cutting', 'delete_cut', ['id' => $id], ['style' => 'danger']);
         }
+        if (!empty($data['expenseOptions'])) $a[] = $this->formAct('Add expense', 'expense', ['id' => $id]);
         if (app(CommercialInvoiceService::class)->invoiceable($p)->isNotEmpty()) $a[] = $this->formAct('Make commercial invoice', 'invoice', ['id' => $id], ['style' => 'primary']);
         $a[] = ['label' => 'Closing report', 'print' => 'job_production.closing.print', 'params' => ['id' => $id]];
         if ($open) $a[] = $this->formAct('Close order', 'close', ['id' => $id], ['style' => 'danger']);
@@ -129,6 +137,18 @@ class JobProductions extends Module
     {
         $today = fn() => now()->toDateString();
         return [
+            'expense' => ['title' => fn($src) => 'Expense · ' . $src['p']->production_no, 'route' => 'production_expenses.store', 'perm' => 'production_orders.index',
+                'source' => 'job_production.show', 'source_params' => fn($ctx) => ['id' => $ctx['id'] ?? 0],
+                'fields' => fn($src) => [
+                    Ui::input('job_production_id', '', 'hidden'), Ui::req(Ui::input('expense_date', 'Date', 'date')),
+                    Ui::req(Ui::select('expense_account_id', 'Expense account (Dr)', Ui::options($src['expenseOptions']['expenseAccounts'] ?? [], 'id', fn($a) => $a->account_code . ' — ' . $a->name))),
+                    Ui::req(Ui::input('amount', 'Amount', 'number')),
+                    Ui::select('staff_account_id', 'Staff (COA account)', Ui::options($src['expenseOptions']['staffAccounts'] ?? [])),
+                    Ui::select('payable_account_id', 'Payable / paid from (Cr) — blank = staff account', Ui::options($src['expenseOptions']['payableAccounts'] ?? [], 'id', fn($a) => $a->account_code . ' — ' . $a->name)),
+                    Ui::select('vendor_id', 'Vendor (when payable is Accounts Payable)', Ui::options($src['expenseOptions']['vendors'] ?? [])),
+                    Ui::input('ref_no', 'Ref / bill no.'), Ui::input('description', 'Description'),
+                ],
+                'values' => fn($src) => ['job_production_id' => $src['p']->id, 'expense_date' => now()->toDateString()]],
             'create' => ['title' => 'Start production order', 'route' => 'job_production.store', 'source' => 'job_production.create',
                 'source_query' => fn($ctx) => ['job_id' => $ctx['job_id'] ?? null],
                 'fields' => fn($src) => [Ui::req(Ui::select('job_id', 'Customer order', Ui::options($src['jobs'] ?? [], 'id', fn($j) => $j->job_no . ' · ' . ($j->customer->name ?? '') . ' · ' . $j->customer_po_number))),

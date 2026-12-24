@@ -142,6 +142,10 @@
         <tr><td>Sales invoiced{{ $mo['invoiced_fc']->count() ? ' (' . $mo['invoiced_fc']->map(fn($v, $c) => "{$c} " . $n($v))->implode(', ') . ')' : '' }}</td><td class="r b">{{ $n($mo['revenue']) }}</td></tr>
         <tr><td>Cost of goods dispatched</td><td class="r">{{ $n($mo['cogs']) }}</td></tr>
         <tr class="tot"><td>Gross profit{{ $mo['margin'] !== null ? ' (' . $n($mo['margin'], 1) . '%)' : '' }}</td><td class="r">{{ $n($mo['gross']) }}</td></tr>
+        @if(($mo['expenses'] ?? 0) > 0)
+        <tr><td>Production expenses (booked against this order)</td><td class="r">{{ $n($mo['expenses']) }}</td></tr>
+        <tr class="tot"><td>Net profit after expenses{{ $mo['net_margin'] !== null ? ' (' . $n($mo['net_margin'], 1) . '%)' : '' }}</td><td class="r">{{ $n($mo['net']) }}</td></tr>
+        @endif
         <tr><td>Held as leftover</td><td class="r">{{ $n($mo['leftover_value']) }}</td></tr>
         <tr><td>Held as usable pieces</td><td class="r">{{ $n($mo['remnant_value']) }}</td></tr>
         <tr><td>Held as wastage</td><td class="r">{{ $n($mo['wastage_value']) }}</td></tr>

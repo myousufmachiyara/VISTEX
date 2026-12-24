@@ -23,7 +23,7 @@ class AccountsReports extends BaseReports
     /** The account type decides where an account is reported; an unknown type falls back to its sub-head's head. */
     private const TYPE_CLASS = [
         'cash' => 1, 'bank' => 1, 'receivable' => 1, 'customer' => 1, 'inventory' => 1, 'inventory_transit' => 1, 'yarn_in_process' => 1,
-        'tax_receivable' => 1, 'cheques_in_hand' => 1, 'advance' => 1, 'fixed_asset' => 1, 'asset' => 1,
+        'tax_receivable' => 1, 'cheques_in_hand' => 1, 'advance' => 1, 'staff' => 1, 'fixed_asset' => 1, 'asset' => 1,
         'payable' => 2, 'vendor' => 2, 'liability' => 2, 'loan' => 2, 'tax_payable' => 2, 'customer_advance' => 2,
         'equity' => 3, 'drawings' => 3, 'retained_earnings' => 3,
         'revenue' => 4, 'sales' => 4, 'revenue_contra' => 4, 'other_income' => 4,
@@ -48,8 +48,8 @@ class AccountsReports extends BaseReports
                 'desc' => 'Receipts and payments of each cash / bank account. Pick an account for its day-by-day book.'],
             'day_book'          => ['title' => 'Day Book / Voucher Register',  'filter' => 'range', 'inputs' => ['voucher_type'],
                 'desc' => 'All vouchers posted in the period, line by line — manual and system vouchers.'],
-            'party_ledger'      => ['title' => 'Party Ledger',                 'filter' => 'range', 'inputs' => ['party'],
-                'desc' => 'Customer, vendor or broker account: opening, every voucher line, running balance.'],
+            'party_ledger'      => ['title' => 'Party Ledger',                 'filter' => 'range', 'inputs' => ['party', 'job'],
+                'desc' => 'Customer, vendor or broker account: opening, every voucher line, running balance. Pick a job (customer order) to see only its invoices, credit notes and receipts.'],
             'customer_balances' => ['title' => 'Customer Balances (Receivables)', 'filter' => 'asof', 'inputs' => [],
                 'desc' => 'What each customer owes on a date: opening, total debits, total credits, balance, last activity.'],
             'vendor_balances'   => ['title' => 'Vendor Balances (Payables)',   'filter' => 'asof',  'inputs' => [],
@@ -454,9 +454,13 @@ class AccountsReports extends BaseReports
             self::col('account', 'Account'), self::col('ref_no', 'Ref No.'), self::col('narration', 'Narration / Remarks'),
             self::col('debit', 'Debit', 'money', true), self::col('credit', 'Credit', 'money', true), self::col('balance', 'Balance', 'money'), self::col('side', 'Dr/Cr')];
         [$type, $id] = array_pad(explode(':', (string) ($f['party'] ?? '')), 2, null);
+        $job = !empty($f['job_id']) ? \App\Models\Job::find($f['job_id']) : null;
+        if ($job && (!$type || $type === 'customer')) { $type = 'customer'; $id = $job->customer_id; }   // a job belongs to one customer
+        elseif ($job) $job = null;                                                                          // jobs are for customers only
         $model = $type ? self::partyModel($type) : null;
         $party = $model && $id ? $model::find($id) : null;
-        if (!$party) return ['columns' => $cols, 'rows' => [], 'notes' => ['Pick a customer, vendor or broker above.']];
+        if (!$party) return ['columns' => $cols, 'rows' => [], 'notes' => ['Pick a customer, vendor or broker (or a job) above.']];
+        if ($job) return $this->jobLedger($f, $cols, $party, $job);
 
         $base = fn() => $this->entries()->where('e.party_type', $type)->where('e.party_id', $party->id);
         $open = $this->partyOpening($party) + (float) $base()->where('v.voucher_date', '<', $f['from'])->selectRaw('COALESCE(SUM(e.debit) - SUM(e.credit), 0) b')->value('b');
@@ -478,6 +482,42 @@ class AccountsReports extends BaseReports
         $who = $type === 'customer' ? ($run >= 0 ? 'receivable from the customer' : 'advance from the customer') : ($run <= 0 ? 'payable to the ' . $type : 'advance paid to the ' . $type);
         return ['columns' => $cols, 'rows' => $rows,
             'notes' => [ucfirst($type) . ': ' . $party->name . '. Period ' . $this->period($f) . '. Closing ' . number_format(abs($run), 2) . ' ' . self::side($run) . " ({$who})."]];
+    }
+
+    /** One customer order's own lines: its invoices, credit notes on them and the receipt amounts set against them. */
+    private function jobLedger(array $f, array $cols, $customer, $job): array
+    {
+        $inv = DB::table('customer_invoices')->where('job_id', $job->id)->pluck('id')->all() ?: [0];
+        $notes = DB::table('customer_credit_notes')->whereIn('customer_invoice_id', $inv)->pluck('id')->all() ?: [0];
+        $ar = fn($refType, $ids) => $this->entries()->join('chart_of_accounts as a', 'a.id', '=', 'e.account_id')
+            ->where('v.reference_type', $refType)->whereIn('v.reference_id', $ids)->where('e.party_type', 'customer')->where('e.party_id', $customer->id)
+            ->get(['v.voucher_date', 'v.voucher_no', 'v.type', 'v.narration', 'v.reference_type', 'v.reference_id', 'a.name as account', 'e.debit', 'e.credit', 'e.narration as remarks', 'e.ref_no']);
+        $lines = $ar('CustomerInvoice', $inv)->concat($ar('CustomerCreditNote', $notes));
+        // receipts: only the part allocated to this job's invoices, at the invoice's booked rate (what it cleared from the receivable)
+        $alloc = DB::table('customer_receipt_allocations as al')->join('customer_receipts as r', 'r.id', '=', 'al.customer_receipt_id')
+            ->join('customer_invoices as i', 'i.id', '=', 'al.customer_invoice_id')->whereIn('al.customer_invoice_id', $inv)
+            ->get(['r.id', 'r.receipt_no', 'r.receipt_date', 'r.reference', 'r.amount_pkr', 'i.invoice_no', DB::raw('al.amount * i.exchange_rate as pkr')]);
+        $rv = $this->entries()->where('v.reference_type', 'CustomerReceipt')->whereIn('v.reference_id', $alloc->pluck('id')->all() ?: [0])->pluck('v.voucher_no', 'v.reference_id');
+        foreach ($alloc as $a) {
+            $lines->push((object) ['voucher_date' => $a->receipt_date, 'voucher_no' => $rv[$a->id] ?? $a->receipt_no, 'type' => 'receipt', 'narration' => "Receipt {$a->receipt_no} against {$a->invoice_no}",
+                'reference_type' => null, 'reference_id' => null, 'account' => 'Receipt allocation', 'debit' => 0, 'credit' => round((float) $a->pkr, 2), 'remarks' => null, 'ref_no' => $a->reference]);
+        }
+        $rank = ['CustomerInvoice' => 0, 'CustomerCreditNote' => 1];
+        $lines = $lines->sortBy(fn($l) => $l->voucher_date . '|' . ($rank[$l->reference_type] ?? 2) . '|' . $l->voucher_no)->values();
+        $st = app(StatementService::class);
+        $open = $lines->filter(fn($l) => $l->voucher_date < $f['from'])->sum(fn($l) => (float) $l->debit - (float) $l->credit);
+        $rows = [['date' => $f['from'], 'narration' => 'Opening balance of this job', 'balance' => abs($open), 'side' => self::side($open), '_style' => 'sub', '_nototal' => true]];
+        $run = $open;
+        foreach ($lines->filter(fn($l) => $l->voucher_date >= $f['from'] && $l->voucher_date <= $f['to']) as $l) {
+            $run += (float) $l->debit - (float) $l->credit;
+            $rows[] = ['date' => $l->voucher_date, 'voucher' => $l->voucher_no, 'vtype' => ucfirst($l->type),
+                'document' => $l->reference_type ? ($st->documentNo($l->reference_type, $l->reference_id) ?? $l->reference_type) : '',
+                'account' => $l->account, 'ref_no' => $l->ref_no, 'narration' => trim(implode(' — ', array_filter([$l->narration, $l->remarks]))),
+                'debit' => (float) $l->debit ?: null, 'credit' => (float) $l->credit ?: null, 'balance' => abs($run), 'side' => self::side($run)];
+        }
+        $rows[] = ['date' => $f['to'], 'narration' => 'Closing balance of this job', 'balance' => abs($run), 'side' => self::side($run), '_style' => 'total', '_nototal' => true];
+        return ['columns' => $cols, 'rows' => $rows, 'notes' => ["Customer: {$customer->name} · Job {$job->job_no}" . ($job->customer_po_number ? " (PO {$job->customer_po_number})" : '')
+            . '. Period ' . $this->period($f) . '. Receipts show only the amount set against this job\'s invoices; advances not yet allocated are not shown here.']];
     }
 
     private function partyBalances(array $f, string $type): array

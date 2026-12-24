@@ -39,4 +39,5 @@
     </div>
   </section>
 </div></div>
+@include('partials.history', ['subject' => $return])
 @endsection

@@ -24,6 +24,8 @@
         <div class="col-md-2" id="rateF"><label>Rate to PKR</label><input type="number" step="0.0001" min="0" name="exchange_rate" id="rate" class="form-control" value="{{ old('exchange_rate') }}"></div>
         <div class="col-md-3"><label>Amount received</label><input type="number" step="0.01" min="0.01" name="amount" id="amount" class="form-control" value="{{ old('amount') }}" required></div>
         <div class="col-md-5"><label>Remarks</label><input name="remarks" class="form-control" value="{{ old('remarks') }}"></div>
+        <div class="col-md-2"><label>WHT deducted by customer</label><input type="number" step="0.01" min="0" name="wht_amount" class="form-control" value="{{ old('wht_amount') }}" placeholder="0.00"></div>
+        <div class="col-md-2"><label>WHT certificate #</label><input name="wht_certificate_no" class="form-control" value="{{ old('wht_certificate_no') }}"></div>
       </div>
       <div class="d-flex justify-content-between align-items-end mb-1"><h6 class="mb-0">Allocate to invoices</h6><button type="button" class="btn btn-sm btn-outline-secondary" id="auto">Allocate oldest first</button></div>
       <table class="table table-bordered table-sm" id="inv">

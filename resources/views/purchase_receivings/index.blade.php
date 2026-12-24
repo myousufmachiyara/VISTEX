@@ -17,7 +17,7 @@
       </form>
 
       <table class="table table-bordered table-striped" id="grnTable">
-        <thead><tr><th>Date</th><th>GRN #</th><th>PO #</th><th>Vendor</th><th>Challan #</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Date</th><th>GRN #</th><th>PO #</th><th>Vendor</th><th>Challan #</th><th>Vendor Challan #</th><th>Vendor Invoice #</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
         <tbody>
           @foreach($receivings as $r)
           <tr>
@@ -26,6 +26,8 @@
             <td>{{ $r->purchaseOrder->order_no ?? '' }}</td>
             <td>{{ $r->purchaseOrder->vendor->name ?? '' }}</td>
             <td>{{ $r->challan->challan_no ?? '' }}</td>
+            <td>{{ $r->challan->vendor_challan_no ?? '' }}</td>
+            <td>{{ $r->vendor_invoice_no }}@if($r->vendor_invoice_files) <i class="fas fa-paperclip text-muted" title="{{ count($r->vendor_invoice_files) }} file(s)"></i>@endif</td>
             <td class="text-end">{{ number_format($r->amount, 2) }}</td>
             <td><span class="badge bg-{{ match($r->status){'Approved'=>'success','Rejected'=>'danger',default=>'warning text-dark'} }}">{{ $r->status === 'PendingApproval' ? 'Pending Approval' : $r->status }}</span></td>
             <td><a href="{{ route('purchase_receivings.show', $r->id) }}" class="btn btn-sm btn-outline-primary">View</a>

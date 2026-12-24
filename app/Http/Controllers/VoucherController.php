@@ -23,7 +23,7 @@ class VoucherController extends Controller
     {
         abort_unless(in_array($type, array_merge($this->validTypes(), ['system'])), 404);
 
-        $vouchers = Voucher::with('entries.account')
+        $vouchers = Voucher::with('entries.account', 'creator:id,name')
             ->where('type', $type)
             ->orderByDesc('voucher_date')
             ->orderByDesc('id')
@@ -127,9 +127,16 @@ class VoucherController extends Controller
 
     public function show(string $type, $id)
     {
-        $voucher = Voucher::with('entries.account', 'entries.party')->findOrFail($id);
+        $voucher = Voucher::with('entries.account', 'entries.party', 'creator')->findOrFail($id);
 
         return response()->json([
+            'created'    => trim(($voucher->creator->name ?? 'System') . ' · ' . $voucher->created_at?->format('d-M-Y H:i')),
+            'history'    => \App\Services\ActivityLogger::ready() ? \App\Models\ActivityLog::for($voucher)->map(fn($l) => [
+                'when' => $l->created_at?->format('d-M-Y H:i'), 'who' => $l->user->name ?? 'System', 'event' => ucfirst($l->event),
+                'details' => isset($l->changes['_lines']) ? 'Lines: ' . collect($l->changes['_lines']['before'])->map(fn($x) => $x['account'] . ' ' . ($x['debit'] ? 'Dr ' . $x['debit'] : 'Cr ' . $x['credit']))->implode(', ')
+                        . '  →  ' . collect($l->changes['_lines']['after'])->map(fn($x) => $x['account'] . ' ' . ($x['debit'] ? 'Dr ' . $x['debit'] : 'Cr ' . $x['credit']))->implode(', ')
+                    : (isset($l->changes['_new']) ? '' : collect($l->changes ?? [])->map(fn($p, $k) => str_replace('_', ' ', $k) . ': ' . ($p[0] ?? '—') . ' → ' . ($p[1] ?? '—'))->implode('; ')),
+            ])->values() : [],
             'voucher_no' => $voucher->voucher_no,
             'date'       => $voucher->voucher_date->format('Y-m-d'),
             'narration'  => $voucher->narration,

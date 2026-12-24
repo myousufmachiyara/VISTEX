@@ -431,6 +431,8 @@
     </div>
   </section>
 
+  @include('production_expenses._section', ['p' => $p, 'expenses' => $expenses, 'opt' => $expenseOptions])
+
   <div class="small text-muted mb-4">Next: commercial invoice and the job closing report.</div>
 </div></div>
 @endsection

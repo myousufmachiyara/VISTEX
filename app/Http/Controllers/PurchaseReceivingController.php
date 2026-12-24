@@ -23,6 +23,28 @@ class PurchaseReceivingController extends Controller
         return view('purchase_receivings.index', compact('receivings'));
     }
 
+    /** Record the vendor's invoice no. / date / scan against an approved GRN (for accounts). */
+    public function saveInvoice(Request $request, $id)
+    {
+        $r = PurchaseReceiving::findOrFail($id);
+        abort_unless($r->canRecordInvoiceBy(auth()->user()), 403, 'The vendor invoice can be recorded only on an approved GRN, by accounts / GRN managers.');
+        $request->validate([
+            'vendor_invoice_no'   => 'required|string|max:100',
+            'vendor_invoice_date' => 'nullable|date',
+            'invoice_files'       => 'nullable|array|max:10',
+            'invoice_files.*'     => 'file|mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,doc,docx|max:10240',
+            'remove_files'        => 'nullable|array',
+        ]);
+        $files = array_values(array_diff($r->vendor_invoice_files ?? [], (array) $request->input('remove_files', [])));
+        foreach ((array) $request->input('remove_files', []) as $gone) {
+            if (in_array($gone, $r->vendor_invoice_files ?? [], true)) \Illuminate\Support\Facades\Storage::disk('public')->delete($gone);
+        }
+        foreach ($request->file('invoice_files', []) as $f) $files[] = $f->store('grn_invoices', 'public');
+        $r->update(['vendor_invoice_no' => trim($request->vendor_invoice_no), 'vendor_invoice_date' => $request->vendor_invoice_date,
+            'vendor_invoice_files' => $files, 'vendor_invoice_by' => auth()->id(), 'vendor_invoice_at' => now()]);
+        return back()->with('success', 'Vendor invoice ' . $r->vendor_invoice_no . ' saved on ' . $r->receiving_no . '.');
+    }
+
     // Entry point is always a specific Challan
     public function create($challanId)
     {

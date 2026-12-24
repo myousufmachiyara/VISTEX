@@ -24,12 +24,13 @@
         {{-- ═══════════════════════════════════════════════════════ --}}
         {{-- SYSTEM — Users, Roles, Permissions                       --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
-        @if(auth()->user()->canAny(['user_roles.index','users.index']))
-        <li class="nav-parent {{ request()->routeIs('roles.*','permissions.*','users.*') ? 'nav-expanded active' : '' }}">
+        @if(auth()->user()->canAny(['user_roles.index','users.index','activity_logs.index']) || auth()->user()->hasRole('superadmin'))
+        <li class="nav-parent {{ request()->routeIs('roles.*','permissions.*','users.*','activity_logs.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-user-shield"></i><span>System</span></a>
           <ul class="nav nav-children">
             @can('user_roles.index')<li class="{{ request()->routeIs('roles.*','permissions.*')?'active':'' }}"><a class="nav-link" href="{{ route('roles.index') }}">Roles &amp; Permissions</a></li>@endcan
             @can('users.index')<li class="{{ request()->routeIs('users.*')?'active':'' }}"><a class="nav-link" href="{{ route('users.index') }}">Users</a></li>@endcan
+            @if(auth()->user()->hasRole('superadmin') || auth()->user()->can('activity_logs.index'))<li class="{{ request()->routeIs('activity_logs.*')?'active':'' }}"><a class="nav-link" href="{{ route('activity_logs.index') }}">Activity Log</a></li>@endif
           </ul>
         </li>
         @endif
@@ -115,10 +116,12 @@
         {{-- PRODUCTION — Yarn Issue, Stock Movement, Processing        --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
         @if(auth()->user()->canAny(['opening_stock.index','issuances.index','stock_movements.index','processing_issues.index','production_orders.index','production_masters.index','cutting_programs.index']))
-        <li class="nav-parent {{ request()->routeIs('opening_stock.*','issuances.*','stock_movements.*','processing_issues.*','production.*','job_production.*','production_masters.*','cutting_programs.*') ? 'nav-expanded active' : '' }}">
+        <li class="nav-parent {{ request()->routeIs('opening_stock.*','issuances.*','stock_movements.*','processing_issues.*','production.*','job_production.*','production_expenses.*','production_masters.*','cutting_programs.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-industry"></i><span>Production</span></a>
           <ul class="nav nav-children">
-            @can('production_orders.index')<li class="{{ request()->routeIs('job_production.*')?'active':'' }}"><a class="nav-link" href="{{ route('job_production.index') }}">Production Orders</a></li>@endcan
+            @can('production_orders.index')<li class="{{ request()->routeIs('job_production.ongoing')?'active':'' }}"><a class="nav-link" href="{{ route('job_production.ongoing') }}">Ongoing Production</a></li>@endcan
+            @can('production_orders.index')<li class="{{ request()->routeIs('job_production.*') && !request()->routeIs('job_production.ongoing')?'active':'' }}"><a class="nav-link" href="{{ route('job_production.index') }}">Production Orders</a></li>@endcan
+            @can('production_orders.index')<li class="{{ request()->routeIs('production_expenses.*')?'active':'' }}"><a class="nav-link" href="{{ route('production_expenses.index') }}">Production Expenses</a></li>@endcan
             @can('cutting_programs.index')<li class="{{ request()->routeIs('cutting_programs.*')?'active':'' }}"><a class="nav-link" href="{{ route('cutting_programs.index') }}">Cutting Program</a></li>@endcan
             @can('production_masters.index')<li class="{{ request()->routeIs('production_masters.*')?'active':'' }}"><a class="nav-link" href="{{ route('production_masters.index') }}">Production Masters</a></li>@endcan
             @can('opening_stock.index')<li class="{{ request()->routeIs('opening_stock.*')?'active':'' }}"><a class="nav-link" href="{{ route('opening_stock.index') }}">Opening Stock</a></li>@endcan
@@ -156,10 +159,13 @@
         {{-- FINANCE — PDC + Vouchers                                   --}}
         {{-- ═══════════════════════════════════════════════════════ --}}
         @if(auth()->user()->canAny(['vouchers.index','pdcs.index','reports.processing','reports.accounts','coa.index']))
-        <li class="nav-parent {{ request()->routeIs('vouchers.*','pdcs.*','statements.*') ? 'nav-expanded active' : '' }}">
+        <li class="nav-parent {{ request()->routeIs('vouchers.*','pdcs.*','statements.*','accounts.dashboard','bank_statements.*','wht_notes.*') ? 'nav-expanded active' : '' }}">
           <a class="nav-link" href="#"><i class="fa fa-money-check-alt"></i><span>Finance</span></a>
           <ul class="nav nav-children">
+            @if(\App\Http\Controllers\ReportController::allowed('accounts'))<li class="{{ request()->routeIs('accounts.dashboard')?'active':'' }}"><a class="nav-link" href="{{ route('accounts.dashboard') }}">Accounts Dashboard</a></li>@endif
             @can('pdcs.index')<li class="{{ request()->routeIs('pdcs.*')?'active':'' }}"><a class="nav-link" href="{{ route('pdcs.index') }}">PDC Cheques</a></li>@endcan
+            @can('vouchers.index')<li class="{{ request()->routeIs('wht_notes.*')?'active':'' }}"><a class="nav-link" href="{{ route('wht_notes.index') }}">WHT Credit Notes</a></li>@endcan
+            @can('vouchers.create')<li class="{{ request()->routeIs('bank_statements.*')?'active':'' }}"><a class="nav-link" href="{{ route('bank_statements.index') }}">Bank Statement Import</a></li>@endcan
             @can('reports.processing')<li class="{{ request()->routeIs('statements.*')?'active':'' }}"><a class="nav-link" href="{{ route('statements.index') }}">Party Statements</a></li>@endcan
             @if(\App\Http\Controllers\ReportController::allowed('accounts'))<li class="{{ request()->is('reports/accounts/*')?'active':'' }}"><a class="nav-link" href="{{ route('reports.index') }}#accounts">Accounting Reports</a></li>@endif
             @can('vouchers.index')

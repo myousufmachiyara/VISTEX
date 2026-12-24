@@ -298,4 +298,5 @@
     </footer>
   </section>
 </div></div>
+@include('partials.history', ['subject' => $order])
 @endsection

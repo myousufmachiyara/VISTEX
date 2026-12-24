@@ -88,4 +88,5 @@
   @endcan
   @endif
 </div></div>
+@include('partials.history', ['subject' => $receipt])
 @endsection

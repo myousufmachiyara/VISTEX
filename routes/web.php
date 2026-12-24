@@ -337,6 +337,31 @@ Route::middleware(['auth'])->group(function () {
         Route::post('{id}/cancel', [$c, 'cancel'])->name('cancel')->middleware('check.permission:mill_bills.delete')->whereNumber('id');
     });
 
+    Route::prefix('production-expenses')->name('production_expenses.')->group(function () {
+        $c = \App\Http\Controllers\ProductionExpenseController::class;
+        Route::get('/',         [$c, 'index'])  ->name('index')  ->middleware('check.permission:production_orders.index');
+        Route::post('/',        [$c, 'store'])  ->name('store')  ->middleware('check.permission:production_orders.index');
+        Route::put('{id}',      [$c, 'update']) ->name('update') ->middleware('check.permission:production_orders.index')->whereNumber('id');
+        Route::delete('{id}',   [$c, 'destroy'])->name('destroy')->middleware('check.permission:production_orders.index')->whereNumber('id');
+    });
+    Route::prefix('wht-notes')->name('wht_notes.')->group(function () {
+        $c = \App\Http\Controllers\WhtNoteController::class;
+        Route::get('/',       [$c, 'index'])  ->name('index')  ->middleware('check.permission:vouchers.index');
+        Route::post('/',      [$c, 'store'])  ->name('store')  ->middleware('check.permission:vouchers.index');
+        Route::delete('{id}', [$c, 'destroy'])->name('destroy')->middleware('check.permission:vouchers.index')->whereNumber('id');
+    });
+    Route::prefix('bank-statements')->name('bank_statements.')->group(function () {
+        $c = \App\Http\Controllers\BankStatementController::class;
+        Route::get('/',         [$c, 'index'])  ->name('index')  ->middleware('check.permission:vouchers.index');
+        Route::get('import',    [$c, 'create']) ->name('create') ->middleware('check.permission:vouchers.index');
+        Route::post('prepare',  [$c, 'prepare'])->name('prepare')->middleware('check.permission:vouchers.index');
+        Route::post('/',        [$c, 'store'])  ->name('store')  ->middleware('check.permission:vouchers.index');
+        Route::get('{id}',      [$c, 'show'])   ->name('show')   ->middleware('check.permission:vouchers.index')->whereNumber('id');
+        Route::delete('{id}',   [$c, 'destroy'])->name('destroy')->middleware('check.permission:vouchers.index')->whereNumber('id');
+    });
+    Route::get('activity-log', [\App\Http\Controllers\ActivityLogController::class, 'index'])->name('activity_logs.index');
+    Route::get('accounts-dashboard', [\App\Http\Controllers\AccountsDashboardController::class, 'index'])->name('accounts.dashboard');
+
     Route::prefix('purchase-receivings')->name('purchase_receivings.')->group(function () {
         Route::get('/',                  [PurchaseReceivingController::class, 'index'])       ->name('index')  ->middleware('check.permission:purchase_receivings.index');
         Route::get('create/{challanId}', [PurchaseReceivingController::class, 'create'])       ->name('create') ->middleware('check.permission:purchase_receivings.create');
@@ -349,6 +374,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('{id}/edit',          [PurchaseReceivingController::class, 'edit'])         ->name('edit')   ->middleware('check.permission:purchase_receivings.edit');
         Route::put('{id}',               [PurchaseReceivingController::class, 'update'])       ->name('update') ->middleware('check.permission:purchase_receivings.edit');
         Route::post('{id}/reject',       [PurchaseReceivingController::class, 'reject'])       ->name('reject') ->middleware('check.permission:purchase_receivings.edit');
+        Route::post('{id}/invoice',      [PurchaseReceivingController::class, 'saveInvoice'])  ->name('invoice')->middleware('check.permission:purchase_receivings.index');
     });
 
     Route::prefix('purchase-returns')->name('purchase_returns.')->group(function () {
@@ -446,6 +472,7 @@ Route::middleware(['auth'])->group(function () {
         $c = \App\Http\Controllers\JobProductionController::class;
         Route::get('/',                         [$c, 'index'])       ->name('index')        ->middleware('check.permission:production_orders.index');
         Route::get('create',                    [$c, 'create'])      ->name('create')       ->middleware('check.permission:production_orders.create');
+        Route::get('ongoing',                   [$c, 'ongoing'])     ->name('ongoing')      ->middleware('check.permission:production_orders.index');
         Route::post('/',                        [$c, 'store'])       ->name('store')        ->middleware('check.permission:production_orders.create');
         Route::get('{id}',                      [$c, 'show'])        ->name('show')         ->middleware('check.permission:production_orders.index')->whereNumber('id');
         Route::post('{id}/kanta',               [$c, 'storeKanta'])  ->name('kanta.store')  ->middleware('check.permission:production_orders.create')->whereNumber('id');

@@ -65,6 +65,7 @@ class CustomerInvoices extends Module
             }
         }
         if ($links) $s[] = Ui::links('Payments & credit', $links);
+        if ($w = Ui::whtTable('CustomerInvoice', $i->id)) $s[] = $w;
         return ['title' => $i->invoice_no, 'subtitle' => $i->customer->name ?? '', 'status' => $i->status_label, 'sections' => $s];
     }
 
@@ -74,6 +75,7 @@ class CustomerInvoices extends Module
         $a = [];
         if (in_array($i->status, ['Unpaid', 'PartiallyPaid'], true)) $a[] = $this->formAct('Receive payment', 'create', ['customer_id' => $i->customer_id, 'invoice_id' => $id], ['module' => 'customer_receipts', 'style' => 'primary']);
         $a[] = ['label' => 'Print', 'print' => 'customer_invoices.print', 'params' => ['id' => $id]];
+        if ($i->status !== 'Cancelled' && \App\Http\Controllers\WhtNoteController::canManage()) $a[] = $this->formAct('Deduct WHT (by customer)', 'wht', ['id' => $id]);
         if ($i->status === 'Unpaid') $a[] = $this->act('Cancel invoice', 'customer_invoices.cancel', ['id' => $id], ['style' => 'danger', 'confirm' => 'Cancel this invoice? Its posting is reversed and its deliveries can be invoiced again.']);
         return $a;
     }
@@ -81,6 +83,8 @@ class CustomerInvoices extends Module
     public function forms(): array
     {
         return [
+            'wht' => Ui::whtForm('CustomerInvoice', 'customer_invoices.show', 'invoice', fn($i) => (float) $i->total,
+                'WHT deducted by the customer: Dr WHT Receivable, Cr the customer; a credit note settles that part of the invoice.'),
             'create' => [
                 'title' => 'Invoice deliveries', 'route' => 'customer_invoices.store', 'source' => 'customer_invoices.create',
                 'source_query' => fn($ctx) => ['customer_id' => $ctx['customer_id'] ?? null],

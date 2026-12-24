@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\{JobProduction, ProductionCutting, ProductionKanta, ProductionMaster, ProductionQc, ProductionRemedy};
 use App\Services\JobProductionService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Log;
 
 /** Production order per customer job: kanta, QC, remedy (part 1). */
@@ -21,6 +23,33 @@ class JobProductionController extends Controller
             ->orderByDesc('id')->paginate(25)->withQueryString();
         $summaries = $orders->getCollection()->mapWithKeys(fn($o) => [$o->id => collect($this->service->summary($o))]);
         return view('job_production.index', compact('orders', 'summaries'));
+    }
+
+    /** Every open production order with its progress: ordered / packed / dispatched pieces, fabric stages, delivery date. */
+    public function ongoing(Request $request)
+    {
+        $orders = JobProduction::with('job.customer', 'job.items.product')->where('status', JobProduction::OPEN)
+            ->when($request->q, fn($q, $t) => $q->where(fn($w) => $w->where('production_no', 'like', "%{$t}%")
+                ->orWhereHas('job', fn($j) => $j->where('job_no', 'like', "%{$t}%")->orWhere('customer_po_number', 'like', "%{$t}%")
+                    ->orWhereHas('customer', fn($c) => $c->where('name', 'like', "%{$t}%")))))
+            ->get();
+        $rows = $orders->map(function ($o) {
+            $items = $o->job?->items ?? collect();
+            $ordered = $items->sum(fn($i) => (float) ($i->pieces ?? 0));
+            $packed = $items->sum(fn($i) => \App\Services\ProductionService::packedFor($i->id));
+            $sent = $items->isEmpty() ? 0 : (float) \App\Models\StockMovementItem::whereIn('job_item_id', $items->pluck('id'))
+                ->whereHas('stockMovement', fn($q) => $q->where('status', 'Received'))->sum(DB::raw('quantity - returned_qty'));
+            $s = collect($this->service->summary($o));
+            $due = $o->job?->expected_date;
+            $expenses = Schema::hasTable('production_expenses') ? (float) DB::table('production_expenses')->where('job_production_id', $o->id)->whereNull('deleted_at')->sum('amount') : 0;
+            return (object) ['o' => $o, 'ordered_m' => (float) $items->sum('quantity'), 'ordered' => $ordered, 'packed' => $packed, 'sent' => $sent,
+                'fabric' => $s->sum('fresh') + $s->sum('opened'), 'qc' => $s->sum('qc_A') + $s->sum('qc_B') + $s->sum('qc_C'),
+                'remedy' => $s->sum('remedy') + $s->sum('reprocess') + $s->sum('at_mill'), 'expenses' => $expenses,
+                'days' => $o->start_date ? (int) $o->start_date->diffInDays(now()) : null,
+                'due' => $due, 'left' => $due ? (int) now()->startOfDay()->diffInDays($due->copy()->startOfDay(), false) : null,
+                'pct' => $ordered > 0 ? min(100, round($packed / $ordered * 100)) : null];
+        })->sortBy(fn($r) => $r->due ? $r->due->timestamp : PHP_INT_MAX)->values();
+        return view('job_production.ongoing', compact('rows'));
     }
 
     public function create(Request $request)
@@ -46,6 +75,10 @@ class JobProductionController extends Controller
             'qcs.product', 'qcs.location', 'qcs.remedyType', 'qcs.creator', 'remedies.remedyType', 'remedies.product', 'remedies.logs.user')->findOrFail($id);
         return view('job_production.show', [
             'p' => $p,
+            'expenses' => \Illuminate\Support\Facades\Schema::hasTable('production_expenses')
+                ? \App\Models\ProductionExpense::with('expenseAccount', 'payableAccount', 'staffAccount', 'vendor', 'creator')->where('job_production_id', $p->id)->orderBy('expense_date')->orderBy('id')->get()
+                : collect(),
+            'expenseOptions' => \App\Http\Controllers\ProductionExpenseController::canManage() ? app(\App\Http\Controllers\ProductionExpenseController::class)->formOptions() : null,
             'orders' => $p->processingOrders()->with('vendor')->get(),
             'summary' => $this->service->summary($p),
             'unopened' => $this->service->unopened($p),

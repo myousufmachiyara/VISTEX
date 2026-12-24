@@ -49,6 +49,7 @@ class StatementService
     public function documentNo(?string $type, $id): ?string
     {
         if (!$type || !$id) return null;
+        if ($type === 'BankStatementLine') return DB::table('bank_statement_lines as l')->join('bank_statements as s', 's.id', '=', 'l.bank_statement_id')->where('l.id', $id)->value('s.import_no');
         if ($type === 'CustomerReceiptAllocation') return DB::table('customer_receipt_allocations as a')->join('customer_receipts as r', 'r.id', '=', 'a.customer_receipt_id')->where('a.id', $id)->value('r.receipt_no');
         if ($type === 'CustomerCreditApplication') return DB::table('customer_credit_applications as a')->join('customer_credit_notes as c', 'c.id', '=', 'a.customer_credit_note_id')->where('a.id', $id)->value('c.credit_no');
         [$table, $col] = match ($type) {
@@ -59,6 +60,10 @@ class StatementService
             'PurchaseReceiving'                           => ['purchase_receivings', 'receiving_no'],
             'QcInspection'                                => ['qc_inspections', 'qc_no'],
             'StockMovement'                               => ['stock_movements', 'movement_no'],
+            'ProductionExpense'                           => ['production_expenses', 'expense_no'],
+            'WhtNote'                                     => ['wht_notes', 'wht_no'],
+            'BankStatementLine'                           => ['bank_statement_lines', 'ref_no'],
+            'BankStatement'                               => ['bank_statements', 'import_no'],
             default                                       => [null, null],
         };
         return $table ? DB::table($table)->where('id', $id)->value($col) : null;

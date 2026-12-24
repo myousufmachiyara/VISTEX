@@ -36,7 +36,9 @@ class PurchaseReceivings extends Module
     {
         $g = $data['receiving'];
         $po = $g->purchaseOrder;
-        $s = [Ui::fields(null, ['PO' => $po->order_no ?? null, 'Challan' => $g->challan->challan_no ?? null, 'Vendor' => $po->vendor->name ?? null,
+        $s = [Ui::fields(null, ['PO' => $po->order_no ?? null, 'Challan' => $g->challan->challan_no ?? null, 'Vendor challan #' => $g->challan->vendor_challan_no ?? null,
+            'Vendor invoice #' => $g->vendor_invoice_no ? $g->vendor_invoice_no . ($g->vendor_invoice_date ? ' · ' . Ui::date($g->vendor_invoice_date) : '') : null,
+            'Vendor' => $po->vendor->name ?? null,
             'Category' => $po->category->name ?? null, 'Date' => Ui::date($g->receiving_date), 'Approved by' => $g->approver->name ?? null,
             'Rejected' => $g->status === 'Rejected' ? $g->rejection_reason : null, 'Remarks' => $g->remarks])];
         $rows = [];
@@ -54,9 +56,12 @@ class PurchaseReceivings extends Module
                 'QC' => $g->qc_status ? ($g->qcInspection ? $g->qcInspection->qc_no . ' — ' . $g->qcInspection->status : 'Pending') : null]);
             if ($g->qcInspection) $s[] = Ui::links(null, [Ui::link('qc_inspections', $g->qcInspection->id, $g->qcInspection->qc_no, 'QC inspection')]);
         }
+        if ($g->vendor_invoice_files) $s[] = Ui::text('Vendor invoice files', collect($g->vendor_invoice_files)->map(fn($f) => asset('storage/' . $f))->implode("\n"));
         $links = [];
         if ($po) $links[] = Ui::link('purchase_orders', $po->id, $po->order_no, 'Purchase order');
         if ($links) $s[] = Ui::links('Related', $links);
+        if ($w = Ui::whtTable('PurchaseReceiving', $g->id)) $s[] = $w;
+        if ($h = Ui::history($g)) $s[] = $h;
         return ['title' => $g->receiving_no, 'subtitle' => $po->vendor->name ?? '', 'status' => self::STATUSES[$g->status] ?? $g->status, 'sections' => $s];
     }
 
@@ -80,13 +85,23 @@ class PurchaseReceivings extends Module
         if (($g->purchaseOrder->type ?? null) === 'processing' && $g->qc_status && !$g->qcInspection && $this->can('qc_inspections.create')) {
             $a[] = $this->act('Start QC', 'qc_inspections.start', ['receivingId' => $id]);
         }
+        if ($g->status === 'Approved' && \App\Http\Controllers\WhtNoteController::canManage()) $a[] = $this->formAct('Deduct WHT', 'wht', ['id' => $id]);
+        if ($g->canRecordInvoiceBy(auth()->user())) $a[] = $this->formAct($g->vendor_invoice_no ? 'Vendor invoice' : 'Add vendor invoice', 'invoice', ['id' => $id]);
         if ($g->challan_id) $a[] = ['label' => 'Print GRN', 'print' => 'purchase_receivings.print', 'params' => ['id' => $id]];
         return $a;
     }
 
     public function forms(): array
     {
-        return ['edit' => [
+        return ['wht' => Ui::whtForm('PurchaseReceiving', 'purchase_receivings.show', 'receiving', fn($g) => (float) $g->amount,
+            'WHT withheld from the vendor: Dr Accounts Payable, Cr WHT Payable; the payment PDC of this GRN is reduced.'),
+            'invoice' => [
+            'title' => fn($src) => 'Vendor invoice · ' . $src['receiving']->receiving_no, 'route' => 'purchase_receivings.invoice',
+            'params' => fn($ctx) => ['id' => $ctx['id'] ?? 0], 'source' => 'purchase_receivings.show', 'source_params' => fn($ctx) => ['id' => $ctx['id'] ?? 0],
+            'fields' => fn() => [Ui::req(Ui::input('vendor_invoice_no', 'Invoice #')), Ui::input('vendor_invoice_date', 'Invoice date', 'date'),
+                Ui::input('invoice_files', 'Attach invoice (photo / PDF)', 'file', ['multiple' => true])],
+            'values' => fn($src) => ['vendor_invoice_no' => $src['receiving']->vendor_invoice_no, 'vendor_invoice_date' => Ui::ymd($src['receiving']->vendor_invoice_date)],
+        ], 'edit' => [
             'title' => fn($src) => 'Edit ' . $src['receiving']->receiving_no, 'route' => 'purchase_receivings.update', 'method' => 'PUT',
             'params' => fn($ctx) => ['id' => $ctx['id'] ?? 0], 'source' => 'purchase_receivings.edit', 'source_params' => fn($ctx) => ['id' => $ctx['id'] ?? 0],
             'fields' => fn($src, $ctx) => [

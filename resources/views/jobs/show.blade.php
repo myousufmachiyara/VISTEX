@@ -139,4 +139,5 @@
   </section>
   @endif
 </div></div>
+@include('partials.history', ['subject' => $job])
 @endsection

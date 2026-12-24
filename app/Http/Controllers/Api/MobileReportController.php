@@ -29,7 +29,7 @@ class MobileReportController extends Controller
     public function show(Request $request, string $group, string $key)
     {
         $res = WebBridge::call('reports.show', ['group' => $group, 'key' => $key], $request->only([
-            'from', 'to', 'asof', 'vendor_id', 'product_id', 'location_id', 'category_id', 'days', 'location_scope', 'account_id', 'party', 'voucher_type']));
+            'from', 'to', 'asof', 'vendor_id', 'product_id', 'location_id', 'category_id', 'days', 'location_scope', 'account_id', 'party', 'voucher_type', 'job_id']));
         abort_unless($res['view'], $res['status'] >= 400 ? $res['status'] : 404, $res['message'] ?: 'Report not available.');
         $d = $res['view']->getData();
         $result = $d['result']; $meta = $d['meta']; $f = $d['f']; $opt = $d['options'];
@@ -66,6 +66,7 @@ class MobileReportController extends Controller
         if (in_array('account', $inputs)) $filters[] = Ui::select('account_id', 'Account', Ui::options($opt['accounts'] ?? []));
         if (in_array('cash_account', $inputs)) $filters[] = Ui::select('account_id', 'Cash / bank account', Ui::options(collect($opt['accounts'] ?? [])->whereIn('type', ['cash', 'bank'])));
         if (in_array('party', $inputs)) $filters[] = Ui::select('party', 'Customer / vendor / broker', Ui::options($opt['parties'] ?? []));
+        if (in_array('job', $inputs)) $filters[] = Ui::select('job_id', 'Job / customer PO', Ui::options($opt['jobs'] ?? []));
         if (in_array('voucher_type', $inputs)) $filters[] = Ui::select('voucher_type', 'Voucher type', Ui::pairs(['' => 'All', 'receipt' => 'Receipt', 'payment' => 'Payment', 'journal' => 'Journal', 'contra' => 'Contra', 'system' => 'System']));
         if (in_array('location_scope', array_keys($opt)) || $group === 'yarn') {
             $filters[] = Ui::select('location_scope', 'Where', Ui::pairs(['own' => 'Our warehouses', 'mills' => 'At mills', 'all' => 'All']));

@@ -57,7 +57,41 @@
         <div class="col-md-3"><strong>Challan #:</strong> {{ $receiving->challan->challan_no ?? '' }}</div>
         <div class="col-md-3"><strong>Vendor:</strong> {{ $receiving->purchaseOrder->vendor->name ?? '' }}</div>
         <div class="col-md-3"><strong>Date:</strong> {{ $receiving->receiving_date->format('d-M-Y') }}</div>
+        <div class="col-md-3 mt-1"><strong>Vendor Challan #:</strong> {{ $receiving->challan->vendor_challan_no ?? '—' }}</div>
+        @if($receiving->vendor_invoice_no)<div class="col-md-3 mt-1"><strong>Vendor Invoice #:</strong> {{ $receiving->vendor_invoice_no }}</div>@endif
       </div>
+
+      @if($receiving->status === 'Approved')
+        @php $canInv = $receiving->canRecordInvoiceBy(auth()->user()); $invFiles = $receiving->vendor_invoice_files ?? []; @endphp
+        <div class="border rounded p-3 mb-3 bg-light">
+          <h6 class="mb-2"><i class="fas fa-file-invoice"></i> Vendor Invoice
+            @if($receiving->vendor_invoice_at)<small class="text-muted fw-normal">— recorded by {{ $receiving->invoiceRecorder->name ?? '' }}, {{ $receiving->vendor_invoice_at->format('d-M-Y H:i') }}</small>@endif
+          </h6>
+          @if($canInv)
+          <form action="{{ route('purchase_receivings.invoice', $receiving->id) }}" method="POST" enctype="multipart/form-data" class="row g-2 align-items-end">@csrf
+            <div class="col-md-3"><label class="small">Invoice # <span class="text-danger">*</span></label><input name="vendor_invoice_no" class="form-control form-control-sm" maxlength="100" required value="{{ old('vendor_invoice_no', $receiving->vendor_invoice_no) }}"></div>
+            <div class="col-md-2"><label class="small">Invoice date</label><input type="date" name="vendor_invoice_date" class="form-control form-control-sm" value="{{ old('vendor_invoice_date', $receiving->vendor_invoice_date?->format('Y-m-d')) }}"></div>
+            <div class="col-md-4"><label class="small">Attach invoice (PDF / photo)</label><input type="file" name="invoice_files[]" class="form-control form-control-sm" multiple accept=".pdf,image/*,.xlsx,.xls,.doc,.docx"></div>
+            <div class="col-md-3"><button class="btn btn-sm btn-primary">Save Invoice</button></div>
+            @if($invFiles)
+            <div class="col-12 small">
+              @foreach($invFiles as $f)
+                <span class="me-3"><a href="{{ asset('storage/' . $f) }}" target="_blank"><i class="fas fa-paperclip"></i> {{ basename($f) }}</a>
+                  <label class="text-danger ms-1"><input type="checkbox" name="remove_files[]" value="{{ $f }}"> remove</label></span>
+              @endforeach
+            </div>
+            @endif
+          </form>
+          @else
+            <div class="small">
+              <strong>Invoice #:</strong> {{ $receiving->vendor_invoice_no ?? 'not received yet' }}
+              @if($receiving->vendor_invoice_date) · {{ $receiving->vendor_invoice_date->format('d-M-Y') }}@endif
+              @foreach($invFiles as $f)<a href="{{ asset('storage/' . $f) }}" target="_blank" class="ms-2"><i class="fas fa-paperclip"></i> {{ basename($f) }}</a>@endforeach
+            </div>
+          @endif
+        </div>
+        @include('wht_notes._doc_box', ['type' => 'PurchaseReceiving', 'id' => $receiving->id, 'gross' => (float) $receiving->amount, 'currency' => 'PKR', 'party' => 'vendor'])
+      @endif
 
       <table class="table table-bordered">
         <thead><tr><th>Product</th><th class="text-end">Received</th><th class="text-end">Rejected</th><th class="text-end">Accepted</th><th class="text-end">Amount</th><th>Return Status</th></tr></thead>
@@ -124,4 +158,5 @@
     <footer class="card-footer text-end"><a href="{{ route('purchase_receivings.index') }}" class="btn btn-outline-secondary">Back</a></footer>
   </section>
 </div></div>
+@include('partials.history', ['subject' => $receiving])
 @endsection

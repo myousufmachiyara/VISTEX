@@ -46,6 +46,8 @@ class Vouchers extends Module
         $s[] = Ui::table('Entries', ['Account', 'Party', 'Ref no.', 'Remarks', ['label' => 'Debit', 'align' => 'right'], ['label' => 'Credit', 'align' => 'right']],
             $v->entries->map(fn($e) => [$e->account->name ?? '—', $e->party->name ?? '', $e->ref_no ?? '', $e->narration ?? '', (float) $e->debit ? Ui::money($e->debit) : '', (float) $e->credit ? Ui::money($e->credit) : ''])->all(),
             ['Total', '', '', '', Ui::money($v->entries->sum('debit')), Ui::money($v->entries->sum('credit'))]);
+        $s[] = Ui::fields('Created', ['By' => ($v->creator->name ?? 'System') . ' · ' . $v->created_at?->format('d-M-Y H:i')]);
+        if ($h = Ui::history($v)) $s[] = $h;
         return ['title' => $v->voucher_no, 'subtitle' => self::TYPES[$v->type] ?? $v->type, 'sections' => $s];
     }
     public function actions(array $data, int $id): array

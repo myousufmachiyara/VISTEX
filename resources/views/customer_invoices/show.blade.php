@@ -23,6 +23,7 @@
       </div>
     </header>
     <div class="card-body">
+      @if($invoice->status !== 'Cancelled')@include('wht_notes._doc_box', ['type' => 'CustomerInvoice', 'id' => $invoice->id, 'gross' => (float) $invoice->total, 'currency' => $cur, 'party' => 'customer'])@endif
       <div class="row small mb-3">
         <div class="col-md-3"><strong>Customer:</strong> {{ $invoice->customer->name ?? '' }}</div>
         <div class="col-md-2"><strong>Date:</strong> {{ $invoice->invoice_date->format('d-M-Y') }}</div>
@@ -85,4 +86,5 @@
     </div>
   </section>
 </div></div>
+@include('partials.history', ['subject' => $invoice])
 @endsection

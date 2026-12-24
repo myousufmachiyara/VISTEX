@@ -20,7 +20,7 @@ class ChartOfAccounts extends ResourceModule
     public const TYPES = ['customer' => 'Customer', 'vendor' => 'Vendor', 'cash' => 'Cash', 'bank' => 'Bank', 'inventory' => 'Inventory / Stock',
         'receivable' => 'Receivable (Loan Given)', 'liability' => 'Liability', 'payable' => 'Payable (Loan Taken)', 'equity' => 'Equity',
         'revenue' => 'Revenue', 'cogs' => 'Cost of Goods Sold', 'expenses' => 'Expenses', 'service_cost' => 'Service Cost',
-        'freight' => 'Freight / Logistics', 'sampling' => 'Sampling Expense', 'packaging' => 'Packaging Expense'];
+        'freight' => 'Freight / Logistics', 'sampling' => 'Sampling Expense', 'packaging' => 'Packaging Expense', 'staff' => 'Staff / Employee'];
 
     public function items(array $data, Request $r): iterable
     {

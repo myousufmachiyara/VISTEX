@@ -17,5 +17,6 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Schema::defaultStringLength(191);   // add this line
+        \App\Services\ActivityLogger::register(); // history: who created / changed / deleted accounting & stock documents
     }
 }

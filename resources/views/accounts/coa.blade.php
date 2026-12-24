@@ -22,6 +22,7 @@
             'freight'      => 'Freight / Logistics',
             'sampling'     => 'Sampling Expense',
             'packaging'    => 'Packaging Expense',
+            'staff'        => 'Staff / Employee',
         ];
         // types already used by accounts (e.g. tax_payable, cheques_in_hand) stay selectable, so editing never changes them by accident
         foreach (\App\Models\ChartOfAccounts::withTrashed()->distinct()->pluck('account_type')->filter() as $t) {

@@ -18,6 +18,7 @@
       </div>
     </header>
     <div class="card-body">
+      @include('wht_notes._doc_box', ['type' => 'MillBill', 'id' => $bill->id, 'gross' => (float) $bill->total, 'currency' => 'PKR', 'party' => 'vendor'])
       <div class="row small mb-3">
         <div class="col-md-3"><strong>Mill:</strong> {{ $bill->vendor->name ?? '' }}</div>
         <div class="col-md-2"><strong>Mill's bill #:</strong> {{ $bill->vendor_bill_no }}</div>
@@ -50,4 +51,5 @@
     </div>
   </section>
 </div></div>
+@include('partials.history', ['subject' => $bill])
 @endsection

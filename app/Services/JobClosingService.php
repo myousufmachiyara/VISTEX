@@ -180,8 +180,10 @@ class JobClosingService
             ->whereIn('location_stock_ledger.lot_no', $lots)->whereIn('location_stock_ledger.product_id', $fabric)
             ->whereIn('location_stock_ledger.status', ['leftover', 'remnant', 'wastage'])
             ->groupBy('location_stock_ledger.status')->selectRaw('location_stock_ledger.status, SUM(location_stock_ledger.amount) a')->pluck('a', 'status') : collect();
+        $expenses = \Illuminate\Support\Facades\Schema::hasTable('production_expenses') ? \App\Services\ProductionExpenseService::totalFor($p->id) : 0.0;
         return ['packaging' => (float) PackingList::where('job_production_id', $p->id)->where('status', PackingList::FINAL)->sum('packaging_amount'),
             'cogs' => $cogs, 'revenue' => $revenue, 'gross' => round($revenue - $cogs, 2), 'margin' => $revenue > 0 ? round(($revenue - $cogs) / $revenue * 100, 1) : null,
+            'expenses' => $expenses, 'net' => round($revenue - $cogs - $expenses, 2), 'net_margin' => $revenue > 0 ? round(($revenue - $cogs - $expenses) / $revenue * 100, 1) : null,
             'invoiced_fc' => $invoices->groupBy('currency')->map(fn($g) => $g->sum('total')),
             'leftover_value' => (float) ($held['leftover'] ?? 0), 'remnant_value' => (float) ($held['remnant'] ?? 0), 'wastage_value' => (float) ($held['wastage'] ?? 0)];
     }
